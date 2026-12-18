@@ -1,18 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { sanitizeNip } from '../../../helpers/nip';
-import { calcLine } from '../../../helpers/vat';
 import { sendInvoice } from '../../../services/ksefApi';
-import type { CreateInvoiceRequest } from '../../../types/invoice';
 import { approveDraft } from '../../../services/externalDraftsApi';
 import { useAuth } from '../../../hooks/useAuth';
 import { useInvoiceTotals } from './useInvoiceTotals';
 import { useInvoiceValidation } from './useInvoiceValidation';
 import type { InvoiceDraft, InvoiceLineDraft } from '../types';
 import type { PartyValue } from '../../../components/features/clients/ContractorSelect';
-import { DRAFT_KEY, SELLER_KEY, emptyLine } from '../constants';
-import { addDays, loadDraft, loadImportedData, saveSentInvoice, mapVatRateToKsef, createEmptyDraft } from '../utils';
+import { DRAFT_KEY, emptyLine } from '../constants';
+import { toCreateInvoiceRequest, toSentInvoiceRecord } from '../invoiceMappers';
+import { addDays, loadDraft, loadImportedData, saveDraft, createEmptyDraft } from '../utils';
 import { STORAGE_KEYS } from '../../../constants/storage';
+import { saveSentInvoice } from '../../../utils/sentInvoicesStorage';
+
+interface InitialState {
+    draft: InvoiceDraft;
+    importedDraftId: string | null;
+}
+
+function loadInitialState(sessionNip: string | null, isImported: boolean): InitialState {
+    const imported = isImported ? loadImportedData() : null;
+    if (imported) {
+        return { draft: imported.draft, importedDraftId: imported.draftId };
+    }
+    return {
+        draft: loadDraft(sessionNip) ?? createEmptyDraft(sessionNip),
+        importedDraftId: null,
+    };
+}
 
 export default function useNewInvoice() {
     const { nip: sessionNip, isAuthenticated, ksefEnvironment } = useAuth();
@@ -20,28 +36,19 @@ export default function useNewInvoice() {
     const isImported = searchParams.get('source') === 'imported';
     const { validate } = useInvoiceValidation();
 
-    const [importedDraftId, setImportedDraftId] = useState<string | null>(null);
-
-    const initial: InvoiceDraft = useMemo(() => {
-        if (isImported) {
-            const imported = loadImportedData();
-            if (imported) {
-                setImportedDraftId(imported.draftId);
-                return imported.draft;
-            }
-        }
-        const fromDraft = loadDraft(sessionNip);
-        if (fromDraft) return fromDraft;
-        return createEmptyDraft(sessionNip);
-    }, [sessionNip, isImported]);
-
-    const [draft, setDraft] = useState<InvoiceDraft>(initial);
+    const [initial] = useState(() => loadInitialState(sessionNip, isImported));
+    const [importedDraftId, setImportedDraftId] = useState(initial.importedDraftId);
+    const [draft, setDraft] = useState(initial.draft);
     const [errors, setErrors] = useState<string[]>([]);
     const [info, setInfo] = useState<string | null>(null);
     const [isSending, setIsSending] = useState(false);
     const [invoiceSent, setInvoiceSent] = useState(false);
 
     const totals = useInvoiceTotals(draft.lines);
+
+    useEffect(() => {
+        if (isImported) sessionStorage.removeItem(STORAGE_KEYS.importedInvoiceData);
+    }, [isImported]);
 
     useEffect(() => {
         if (sessionNip && draft.seller.nip !== sessionNip) {
@@ -57,8 +64,7 @@ export default function useNewInvoice() {
 
         const timer = setTimeout(() => {
             try {
-                localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-                localStorage.setItem(SELLER_KEY, JSON.stringify(draft.seller));
+                saveDraft(draft);
             } catch {
                 // noop
             }
@@ -109,8 +115,7 @@ export default function useNewInvoice() {
 
     function saveDraftToStorage() {
         try {
-            localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-            localStorage.setItem(SELLER_KEY, JSON.stringify(draft.seller));
+            saveDraft(draft);
             setInfo('Szkic zapisany lokalnie.');
             setTimeout(() => setInfo(null), 2000);
         } catch {
@@ -149,95 +154,20 @@ export default function useNewInvoice() {
         setInfo('Wysyłanie faktury do KSeF...');
 
         try {
-            const invoiceRequest: CreateInvoiceRequest = {
-                invoiceNumber: draft.number,
-                issueDate: draft.issueDate,
-                saleDate: draft.sellDate,
-                seller: {
-                    nip: draft.seller.nip,
-                    name: draft.seller.name,
-                    countryCode: 'PL',
-                    addressLine1: draft.seller.address,
-                },
-                buyer: {
-                    nip: draft.buyer.nip,
-                    name: draft.buyer.name,
-                    countryCode: 'PL',
-                    addressLine1: draft.buyer.address,
-                },
-                items: draft.lines.map(line => ({
-                    name: line.name,
-                    unit: line.unit,
-                    quantity: line.qty,
-                    unitPriceNet: line.priceNet,
-                    discountPercent: line.discount || 0,
-                    vatRate: mapVatRateToKsef(line.vatRate),
-                })),
-                currency: draft.currency,
-                issuePlace: draft.place,
-                payment: {
-                    method: draft.payment.method,
-                    dueDate: draft.payment.dueDate,
-                    bankAccount: draft.payment.bankAccount,
-                },
-            };
-
-            const sendResponse = await sendInvoice(invoiceRequest);
+            const sendResponse = await sendInvoice(toCreateInvoiceRequest(draft));
 
             if (!sendResponse.success) {
                 throw new Error(sendResponse.error || 'Nie udało się wysłać faktury');
             }
 
-            const refNumber = sendResponse.data?.elementReferenceNumber || null;
-            const invoiceHash = sendResponse.data?.invoiceHash || null;
+            const refNumber = sendResponse.data?.elementReferenceNumber;
 
-            const itemsWithValues = draft.lines.map(line => {
-                const res = calcLine({
-                    qty: line.qty,
-                    priceNet: line.priceNet,
-                    discount: line.discount || 0,
-                    vatRate: line.vatRate,
-                });
-                return {
-                    name: line.name,
-                    unit: line.unit,
-                    quantity: line.qty,
-                    unitPriceNet: line.priceNet,
-                    vatRate: typeof line.vatRate === 'number' ? `${line.vatRate}` : line.vatRate,
-                    netValue: res.net,
-                    vatValue: res.vat,
-                    grossValue: res.gross,
-                };
-            });
-
-            saveSentInvoice({
-                invoiceNumber: draft.number,
-                elementReferenceNumber: refNumber || 'oczekuje',
-                sentAt: new Date().toISOString(),
-                sellerNip: draft.seller.nip,
-                buyerNip: draft.buyer.nip,
-                buyerName: draft.buyer.name,
-                grossAmount: totals.gross,
-                invoiceHash: invoiceHash || undefined,
+            saveSentInvoice(toSentInvoiceRecord(draft, totals, {
+                elementReferenceNumber: refNumber,
+                invoiceHash: sendResponse.data?.invoiceHash,
                 ksefEnvironment,
-                issueDate: draft.issueDate,
-                saleDate: draft.sellDate,
-                issuePlace: draft.place,
-                sellerName: draft.seller.name,
-                sellerAddress: draft.seller.address,
-                sellerBankAccount: draft.payment.bankAccount,
-                buyerAddress: draft.buyer.address,
-                items: itemsWithValues,
-                totals: {
-                    net: totals.net,
-                    vat: totals.vat,
-                    gross: totals.gross,
-                    perRate: totals.perRate,
-                },
-                paymentMethod: draft.payment.method,
-                paymentDueDate: draft.payment.dueDate,
-                paymentBankAccount: draft.payment.bankAccount,
-            });
+                sentAt: new Date().toISOString(),
+            }));
 
             if (importedDraftId) {
                 approveDraft(importedDraftId).catch(() => {});

@@ -66,11 +66,6 @@ public class ExternalDraftService : IExternalDraftService
         return await query.OrderByDescending(d => d.CreatedAt).ToListAsync();
     }
 
-    public async Task<bool> ExistsBySmartQuoteIdAsync(string smartQuoteId)
-    {
-        return await _db.ExternalDrafts.AnyAsync(d => d.SmartQuoteId == smartQuoteId);
-    }
-
     public async Task<ExternalDraft> ImportAsync(SmartQuoteImportRequest request)
     {
         var draft = new ExternalDraft
@@ -135,33 +130,9 @@ public class ExternalDraftService : IExternalDraftService
         return draft;
     }
 
-    // Fix #2: atomic conditional UPDATE prevents double-approve race condition.
-    // ExecuteSqlAsync uses FormattableString parameters — no SQL injection risk.
-    public async Task<ExternalDraft?> ApproveAsync(string id, string processedBy, string? sellerNip = null)
+    public async Task<ExternalDraft?> ApproveAsync(string id, string processedBy, string sellerNip)
     {
-        var now = DateTime.UtcNow;
-        int affected;
-
-        if (!string.IsNullOrWhiteSpace(sellerNip))
-        {
-            affected = await _db.Database.ExecuteSqlAsync(
-                $@"UPDATE ""ExternalDrafts""
-                   SET ""Status"" = 'APPROVED', ""ProcessedAt"" = {now}, ""ProcessedBy"" = {processedBy}
-                   WHERE ""Id"" = {id} AND ""Status"" = 'PENDING' AND ""SellerNip"" = {sellerNip}");
-        }
-        else
-        {
-            affected = await _db.Database.ExecuteSqlAsync(
-                $@"UPDATE ""ExternalDrafts""
-                   SET ""Status"" = 'APPROVED', ""ProcessedAt"" = {now}, ""ProcessedBy"" = {processedBy}
-                   WHERE ""Id"" = {id} AND ""Status"" = 'PENDING'");
-        }
-
-        if (affected == 0) return null;
-
-        var draft = await _db.ExternalDrafts.AsNoTracking()
-            .FirstOrDefaultAsync(d => d.Id == id);
-
+        var draft = await ProcessPendingAsync(id, sellerNip, ExternalDraftStatus.APPROVED, processedBy);
         if (draft == null) return null;
 
         _logger.LogInformation(
@@ -173,32 +144,9 @@ public class ExternalDraftService : IExternalDraftService
         return draft;
     }
 
-    // Same atomic fix for Reject
-    public async Task<ExternalDraft?> RejectAsync(string id, string processedBy, string reason, string? sellerNip = null)
+    public async Task<ExternalDraft?> RejectAsync(string id, string processedBy, string reason, string sellerNip)
     {
-        var now = DateTime.UtcNow;
-        int affected;
-
-        if (!string.IsNullOrWhiteSpace(sellerNip))
-        {
-            affected = await _db.Database.ExecuteSqlAsync(
-                $@"UPDATE ""ExternalDrafts""
-                   SET ""Status"" = 'REJECTED', ""ProcessedAt"" = {now}, ""ProcessedBy"" = {processedBy}, ""RejectionReason"" = {reason}
-                   WHERE ""Id"" = {id} AND ""Status"" = 'PENDING' AND ""SellerNip"" = {sellerNip}");
-        }
-        else
-        {
-            affected = await _db.Database.ExecuteSqlAsync(
-                $@"UPDATE ""ExternalDrafts""
-                   SET ""Status"" = 'REJECTED', ""ProcessedAt"" = {now}, ""ProcessedBy"" = {processedBy}, ""RejectionReason"" = {reason}
-                   WHERE ""Id"" = {id} AND ""Status"" = 'PENDING'");
-        }
-
-        if (affected == 0) return null;
-
-        var draft = await _db.ExternalDrafts.AsNoTracking()
-            .FirstOrDefaultAsync(d => d.Id == id);
-
+        var draft = await ProcessPendingAsync(id, sellerNip, ExternalDraftStatus.REJECTED, processedBy, reason);
         if (draft == null) return null;
 
         _logger.LogInformation(
@@ -208,6 +156,28 @@ public class ExternalDraftService : IExternalDraftService
         _ = SendWebhookWithRetryAsync(draft.SmartQuoteId, "rejected", null, reason);
 
         return draft;
+    }
+
+    // Fix #2: atomic conditional UPDATE prevents double-approve race condition.
+    private async Task<ExternalDraft?> ProcessPendingAsync(
+        string id,
+        string sellerNip,
+        ExternalDraftStatus status,
+        string processedBy,
+        string? rejectionReason = null)
+    {
+        var processedAt = DateTime.UtcNow;
+        var affected = await _db.ExternalDrafts
+            .Where(d => d.Id == id && d.SellerNip == sellerNip && d.Status == ExternalDraftStatus.PENDING)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(d => d.Status, status)
+                .SetProperty(d => d.ProcessedAt, processedAt)
+                .SetProperty(d => d.ProcessedBy, processedBy)
+                .SetProperty(d => d.RejectionReason, rejectionReason));
+
+        return affected == 0
+            ? null
+            : await _db.ExternalDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id);
     }
 
     // Fix #3: retry with exponential backoff (1s, 2s, 4s). Fire-and-forget caller ignores the Task.

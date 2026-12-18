@@ -1,12 +1,13 @@
 // src/views/new/components/InvoicePrintView.tsx
 import { formatPLN } from '../../../helpers/money';
 import { calcLine } from '../../../helpers/vat';
-import type { InvoiceDraft, InvoiceTotals } from '../types';
+import type { Totals } from '../../../helpers/vat';
+import type { InvoiceDraft } from '../types';
 import { APP_PUBLIC_URL } from '../../../constants/urls';
 
 interface Props {
     draft: InvoiceDraft;
-    totals: InvoiceTotals;
+    totals: Totals;
 }
 
 export default function InvoicePrintView({ draft, totals }: Props) {

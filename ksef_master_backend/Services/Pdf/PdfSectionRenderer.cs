@@ -1,4 +1,5 @@
 ﻿// Services/Pdf/PdfSectionRenderer.cs
+using System.Globalization;
 using KSeF.Backend.Models.Requests;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -8,6 +9,8 @@ namespace KSeF.Backend.Services.Pdf;
 
 public class PdfSectionRenderer
 {
+    private static readonly CultureInfo PolishCulture = new("pl-PL");
+
     private readonly string _appUrl;
 
     public PdfSectionRenderer(IConfiguration configuration)
@@ -129,13 +132,13 @@ public class PdfSectionRenderer
 
                 table.Header(header =>
                 {
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text("Lp.").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text("Nazwa towaru lub usługi").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).AlignRight().Text("Cena netto").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).AlignRight().Text("Ilość").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text("J.m.").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text("Stawka").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).AlignRight().Text("Wartość netto").Bold().FontSize(8);
+                    HeaderCell(header.Cell()).Text("Lp.");
+                    HeaderCell(header.Cell()).Text("Nazwa towaru lub usługi");
+                    HeaderCell(header.Cell()).AlignRight().Text("Cena netto");
+                    HeaderCell(header.Cell()).AlignRight().Text("Ilość");
+                    HeaderCell(header.Cell()).Text("J.m.");
+                    HeaderCell(header.Cell()).Text("Stawka");
+                    HeaderCell(header.Cell()).AlignRight().Text("Wartość netto");
                 });
 
                 if (request.Items == null)
@@ -178,11 +181,11 @@ public class PdfSectionRenderer
 
                 table.Header(header =>
                 {
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text("Lp.").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).Text("Stawka podatku").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).AlignRight().Text("Kwota netto").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).AlignRight().Text("Kwota podatku").Bold().FontSize(8);
-                    header.Cell().Background(Colors.Grey.Lighten3).Padding(4).AlignRight().Text("Kwota brutto").Bold().FontSize(8);
+                    HeaderCell(header.Cell()).Text("Lp.");
+                    HeaderCell(header.Cell()).Text("Stawka podatku");
+                    HeaderCell(header.Cell()).AlignRight().Text("Kwota netto");
+                    HeaderCell(header.Cell()).AlignRight().Text("Kwota podatku");
+                    HeaderCell(header.Cell()).AlignRight().Text("Kwota brutto");
                 });
 
                 if (request.Totals?.PerRate is { Count: > 0 })
@@ -296,8 +299,11 @@ public class PdfSectionRenderer
         });
     }
 
+    private static IContainer HeaderCell(IContainer cell) =>
+        cell.Background(Colors.Grey.Lighten3).Padding(4).DefaultTextStyle(style => style.Bold().FontSize(8));
+
     public static string FormatMoney(decimal value) =>
-        value.ToString("N2", new System.Globalization.CultureInfo("pl-PL"));
+        value.ToString("N2", PolishCulture);
 
     public static string FormatVatRate(string rate) =>
         decimal.TryParse(rate, out _) ? $"{rate}%" : rate.ToUpper();

@@ -4,58 +4,38 @@ using KSeF.Backend.Models.Responses.Invoice;
 using KSeF.Backend.Models.Responses.Stats;
 using KSeF.Backend.Models.Responses.Common;
 using KSeF.Backend.Services.Interfaces.KSeF;
-using KSeF.Backend.Services.KSeF.Session;
 
 namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFInvoiceFacade : IKSeFInvoiceService
 {
-    private readonly IKSeFInvoiceQueryService _queryService;
     private readonly IKSeFInvoiceSyncService _syncService;
     private readonly IKSeFInvoiceDetailsService _detailsService;
     private readonly IKSeFInvoiceStatsService _statsService;
     private readonly IKSeFOnlineSessionService _sessionService;
     private readonly IKSeFInvoiceSendService _sendService;
-    private readonly KSeFSessionManager _sessionManager;
 
     public KSeFInvoiceFacade(
-        IKSeFInvoiceQueryService queryService,
         IKSeFInvoiceSyncService syncService,
         IKSeFInvoiceDetailsService detailsService,
         IKSeFInvoiceStatsService statsService,
         IKSeFOnlineSessionService sessionService,
-        IKSeFInvoiceSendService sendService,
-        KSeFSessionManager sessionManager)
+        IKSeFInvoiceSendService sendService)
     {
-        _queryService = queryService;
         _syncService = syncService;
         _detailsService = detailsService;
         _statsService = statsService;
         _sessionService = sessionService;
         _sendService = sendService;
-        _sessionManager = sessionManager;
     }
 
-    public async Task<InvoiceQueryResponse> GetInvoicesAsync(InvoiceQueryRequest request, CancellationToken ct = default)
-    {
-        if (!_sessionManager.IsAuthenticated)
-            throw new UnauthorizedAccessException("Brak aktywnej sesji KSeF");
-
-        return await _queryService.QueryInvoicesAsync(request, ct);
-    }
-
-    public async Task<InvoiceSyncResult> SyncInvoicesAsync(
+    public Task<InvoiceSyncResult> SyncInvoicesAsync(
         int companyProfileId,
         string nip,
         string environment,
         string direction,
         CancellationToken ct = default)
-    {
-        if (!_sessionManager.IsAuthenticated)
-            throw new UnauthorizedAccessException("Brak aktywnej sesji KSeF");
-
-        return await _syncService.SyncInvoicesAsync(companyProfileId, nip, environment, direction, ct);
-    }
+        => _syncService.SyncInvoicesAsync(companyProfileId, nip, environment, direction, ct);
 
     public Task<InvoiceDetailsResult> GetInvoiceDetailsAsync(string ksefNumber, CancellationToken ct = default)
         => _detailsService.GetInvoiceDetailsAsync(ksefNumber, ct);

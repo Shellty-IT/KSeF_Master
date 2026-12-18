@@ -1,4 +1,4 @@
-import { AxiosError } from 'axios';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { authHttpClient, parseApiError } from './apiClient';
 import { tokenStorage } from './tokenStorage';
 import type { UserInfo, CompanyInfo, CertificateInfo } from '../types/auth';
@@ -53,6 +53,16 @@ interface ApiResponse<T> {
     data?: T;
 }
 
+interface CompanyUpdateData {
+    user: UserInfo;
+    token?: string;
+}
+
+interface CompanyUpdateResult extends Partial<CompanyUpdateData> {
+    success: boolean;
+    error?: string;
+}
+
 export async function register(request: RegisterRequest): Promise<{ success: boolean; error?: string; token?: string; user?: UserInfo }> {
     try {
         const response = await authHttpClient.post<ApiResponse<{ token: string; user: UserInfo }>>('/register', request);
@@ -102,92 +112,44 @@ export async function getMe(): Promise<{ success: boolean; error?: string; user?
     }
 }
 
-export async function setupCompany(request: CompanySetupRequest): Promise<{ success: boolean; error?: string; token?: string; user?: UserInfo }> {
+async function requestCompanyUpdate(request: Promise<AxiosResponse<ApiResponse<CompanyUpdateData>>>): Promise<CompanyUpdateResult> {
     try {
-        const response = await authHttpClient.post<ApiResponse<{ token?: string; user: UserInfo }>>('/company', request);
-        if (response.data.success && response.data.data) {
-            return {
-                success: true,
-                token: response.data.data.token,
-                user: response.data.data.user
-            };
+        const { data: body } = await request;
+        if (body.success && body.data) {
+            return { success: true, token: body.data.token, user: body.data.user };
         }
-        return { success: false, error: response.data.error };
+        return { success: false, error: body.error };
     } catch (error) {
         return { success: false, error: parseApiError(error) };
     }
 }
 
-export async function updateCompanyProfile(request: UpdateCompanyProfileRequest): Promise<{ success: boolean; error?: string; user?: UserInfo }> {
-    try {
-        const response = await authHttpClient.put<ApiResponse<{ user: UserInfo }>>('/company/profile', request);
-        if (response.data.success && response.data.data) {
-            return { success: true, user: response.data.data.user };
-        }
-        return { success: false, error: response.data.error };
-    } catch (error) {
-        return { success: false, error: parseApiError(error) };
-    }
+export function setupCompany(request: CompanySetupRequest): Promise<CompanyUpdateResult> {
+    return requestCompanyUpdate(authHttpClient.post('/company', request));
 }
 
-export async function updateKsefToken(request: UpdateKsefTokenRequest): Promise<{ success: boolean; error?: string; user?: UserInfo }> {
-    try {
-        const response = await authHttpClient.put<ApiResponse<{ user: UserInfo }>>('/company/token', request);
-        if (response.data.success && response.data.data) {
-            return { success: true, user: response.data.data.user };
-        }
-        return { success: false, error: response.data.error };
-    } catch (error) {
-        return { success: false, error: parseApiError(error) };
-    }
+export function updateCompanyProfile(request: UpdateCompanyProfileRequest): Promise<CompanyUpdateResult> {
+    return requestCompanyUpdate(authHttpClient.put('/company/profile', request));
 }
 
-export async function updateKsefEnvironment(request: UpdateKsefEnvironmentRequest): Promise<{ success: boolean; error?: string; user?: UserInfo }> {
-    try {
-        const response = await authHttpClient.put<ApiResponse<{ user: UserInfo }>>('/company/environment', request);
-        if (response.data.success && response.data.data) {
-            return { success: true, user: response.data.data.user };
-        }
-        return { success: false, error: response.data.error };
-    } catch (error) {
-        return { success: false, error: parseApiError(error) };
-    }
+export function updateKsefToken(request: UpdateKsefTokenRequest): Promise<CompanyUpdateResult> {
+    return requestCompanyUpdate(authHttpClient.put('/company/token', request));
 }
 
-export async function uploadCertificate(request: UploadCertificateRequest): Promise<{ success: boolean; error?: string; user?: UserInfo }> {
-    try {
-        const response = await authHttpClient.post<ApiResponse<{ user: UserInfo }>>('/company/certificate', request);
-        if (response.data.success && response.data.data) {
-            return { success: true, user: response.data.data.user };
-        }
-        return { success: false, error: response.data.error };
-    } catch (error) {
-        return { success: false, error: parseApiError(error) };
-    }
+export function updateKsefEnvironment(request: UpdateKsefEnvironmentRequest): Promise<CompanyUpdateResult> {
+    return requestCompanyUpdate(authHttpClient.put('/company/environment', request));
 }
 
-export async function switchAuthMethod(request: SwitchAuthMethodRequest): Promise<{ success: boolean; error?: string; user?: UserInfo }> {
-    try {
-        const response = await authHttpClient.put<ApiResponse<{ user: UserInfo }>>('/company/auth-method', request);
-        if (response.data.success && response.data.data) {
-            return { success: true, user: response.data.data.user };
-        }
-        return { success: false, error: response.data.error };
-    } catch (error) {
-        return { success: false, error: parseApiError(error) };
-    }
+export function uploadCertificate(request: UploadCertificateRequest): Promise<CompanyUpdateResult> {
+    return requestCompanyUpdate(authHttpClient.post('/company/certificate', request));
 }
 
-export async function deleteCertificate(): Promise<{ success: boolean; error?: string; user?: UserInfo }> {
-    try {
-        const response = await authHttpClient.delete<ApiResponse<{ user: UserInfo }>>('/company/certificate');
-        if (response.data.success && response.data.data) {
-            return { success: true, user: response.data.data.user };
-        }
-        return { success: false, error: response.data.error };
-    } catch (error) {
-        return { success: false, error: parseApiError(error) };
-    }
+export function switchAuthMethod(request: SwitchAuthMethodRequest): Promise<CompanyUpdateResult> {
+    return requestCompanyUpdate(authHttpClient.put('/company/auth-method', request));
+}
+
+export function deleteCertificate(): Promise<CompanyUpdateResult> {
+    return requestCompanyUpdate(authHttpClient.delete('/company/certificate'));
 }
 
 export async function getCertificateInfo(): Promise<{ success: boolean; error?: string; data?: CertificateInfo }> {

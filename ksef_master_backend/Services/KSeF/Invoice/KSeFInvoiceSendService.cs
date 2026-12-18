@@ -13,8 +13,7 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFInvoiceSendService : IKSeFInvoiceSendService
 {
-    private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IKSeFEnvironmentService _environmentService;
+    private readonly IKSeFApiClient _apiClient;
     private readonly IKSeFAuthService _authService;
     private readonly IKSeFCryptoService _cryptoService;
     private readonly IKSeFOnlineSessionService _sessionService;
@@ -25,8 +24,7 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     public KSeFInvoiceSendService(
-        IHttpClientFactory httpClientFactory,
-        IKSeFEnvironmentService environmentService,
+        IKSeFApiClient apiClient,
         IKSeFAuthService authService,
         IKSeFCryptoService cryptoService,
         IKSeFOnlineSessionService sessionService,
@@ -34,8 +32,7 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
         InvoiceXmlGenerator xmlGenerator,
         ILogger<KSeFInvoiceSendService> logger)
     {
-        _httpClientFactory = httpClientFactory;
-        _environmentService = environmentService;
+        _apiClient = apiClient;
         _authService = authService;
         _cryptoService = cryptoService;
         _sessionService = sessionService;
@@ -89,12 +86,7 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
             _logger.LogInformation("Wysyłanie faktury {Number} do sesji {Ref}",
                 request.InvoiceNumber, _session.SessionReferenceNumber);
 
-            var content = new StringContent(
-                JsonSerializer.Serialize(requestBody),
-                Encoding.UTF8,
-                "application/json");
-
-            using var response = await SendAuthorizedAsync(HttpMethod.Post, url, content, cancellationToken);
+            using var response = await _apiClient.PostJsonAsync(url, requestBody, cancellationToken);
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
             _logger.LogInformation("Send invoice response: {Status}", response.StatusCode);
@@ -117,28 +109,11 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
                 InvoiceHash = invoiceHash
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Błąd wysyłania faktury: {Number}", request.InvoiceNumber);
             return Fail("Nie udało się wysłać faktury do KSeF");
         }
-    }
-
-    private async Task<HttpResponseMessage> SendAuthorizedAsync(
-        HttpMethod method,
-        string relativeUrl,
-        HttpContent? content,
-        CancellationToken ct)
-    {
-        var client = _httpClientFactory.CreateClient("KSeF");
-        var environment = _session.Environment
-            ?? throw new InvalidOperationException("Brak środowiska dla aktywnej sesji KSeF");
-        client.BaseAddress = new Uri(_environmentService.GetApiBaseUrl(environment));
-        using var request = new HttpRequestMessage(method, relativeUrl);
-        request.Headers.Add("Authorization", $"Bearer {_session.AccessToken}");
-        if (content != null)
-            request.Content = content;
-        return await client.SendAsync(request, ct);
     }
 
     private static SendInvoiceResult Fail(string error) =>

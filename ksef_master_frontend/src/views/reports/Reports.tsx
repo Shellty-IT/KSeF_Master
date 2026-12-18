@@ -3,6 +3,7 @@ import SideNav from '../../components/layout/SideNav';
 import TopBar from '../../components/layout/TopBar';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import KsefStatusAlerts from '../../components/features/ksef/KsefStatusAlerts';
+import { downloadBlob } from '../../helpers/fileUtils';
 import { formatPLN } from '../../helpers/money';
 import { getAllReports, syncFromKsefData, clearAllReports, type ReportInvoice } from '../../services/reportsData';
 import { listIssued, listReceived } from '../../services/ksefApi';
@@ -53,11 +54,7 @@ export default function Reports() {
         const head = ['id', 'type', 'number', 'issueDate', 'dueDate', 'name', 'nip', 'net', 'vat', 'gross', 'vatRate'];
         const rows = filtered.map(r => [r.id, r.type, r.number, r.issueDate, r.dueDate || '', r.counterparty.name, r.counterparty.nip || '', r.totals.net, r.totals.vat, r.totals.gross, r.vatRate ?? '']);
         const csv = [head, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = 'raport.csv'; a.click();
-        URL.revokeObjectURL(url);
+        downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), 'raport.csv');
     }
 
     function clearData() {

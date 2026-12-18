@@ -1,7 +1,7 @@
 // Services/KSeF/Invoice/KSeFInvoiceQueryService.cs
-using System.Text;
 using System.Text.Json;
 using KSeF.Backend.Infrastructure.KSeF;
+using KSeF.Backend.Models.Constants;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses.Invoice;
 using KSeF.Backend.Repositories;
@@ -12,34 +12,30 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
 {
-    private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IKSeFEnvironmentService _environmentService;
+    private const int DefaultMaxResults = 9900;
+    private const int MinPageSize = 10;
+    private const int MaxPageSize = 250;
+    private const int MaxResultsPerDateRange = 10_000;
+    private const int MaxPages = 200;
+
+    private readonly IKSeFApiClient _apiClient;
     private readonly IKSeFAuthService _authService;
     private readonly KSeFSessionManager _session;
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly ILogger<KSeFInvoiceQueryService> _logger;
-    private readonly JsonSerializerOptions _jsonOptions;
 
     public KSeFInvoiceQueryService(
-        IHttpClientFactory httpClientFactory,
-        IKSeFEnvironmentService environmentService,
+        IKSeFApiClient apiClient,
         IKSeFAuthService authService,
         KSeFSessionManager session,
         IInvoiceRepository invoiceRepository,
         ILogger<KSeFInvoiceQueryService> logger)
     {
-        _httpClientFactory = httpClientFactory;
-        _environmentService = environmentService;
+        _apiClient = apiClient;
         _authService = authService;
         _session = session;
         _invoiceRepository = invoiceRepository;
         _logger = logger;
-        _jsonOptions = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-        };
     }
 
     public async Task<List<Models.Data.Invoice>> GetCachedInvoicesAsync(int companyProfileId)
@@ -51,7 +47,9 @@ public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
     {
         var invoices = await _invoiceRepository.GetByCompanyProfileIdAsync(companyProfileId);
 
-        var direction = filter.SubjectType == "Subject2" ? "received" : "issued";
+        var direction = filter.SubjectType == KSeFConstants.SubjectType.Subject2
+            ? KSeFConstants.Direction.Received
+            : KSeFConstants.Direction.Issued;
         var from = filter.DateRange.From;
         var to = filter.DateRange.To;
 
@@ -70,177 +68,125 @@ public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
 
         await _authService.RefreshTokenIfNeededAsync(cancellationToken);
 
-        var httpClient = _httpClientFactory.CreateClient("KSeF");
-        var environment = _session.Environment
-            ?? throw new InvalidOperationException("Brak środowiska dla aktywnej sesji KSeF");
-        httpClient.BaseAddress = new Uri(_environmentService.GetApiBaseUrl(environment));
-        var allInvoices = new List<InvoiceMetadata>();
+        var maxResults = request.MaxResults ?? DefaultMaxResults;
+        var pageSize = Math.Clamp(request.PageSize ?? MaxPageSize, MinPageSize, MaxPageSize);
+        var from = request.DateRange.From.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        var to = request.DateRange.To.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+        var invoices = new List<InvoiceMetadata>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        var maxResults = request.MaxResults ?? 9900;
-        var sortOrder = request.SortDescending ? "Desc" : "Asc";
-        var pageOffset = 0;
-        var pageSize = Math.Clamp(request.PageSize ?? 250, 10, 250);
-        const int maxApiResults = 10_000;
-        var hasMore = true;
-        var iteration = 0;
-        const int maxIterations = 200;
         DateTime? permanentStorageHwmDate = null;
-        var currentFrom = request.DateRange!.From.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-        var currentTo = request.DateRange.To.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        var hasMore = true;
+        var pageOffset = 0;
+        var pagesProcessed = 0;
 
         _logger.LogInformation(
             "Pobieranie faktur (SubjectType: {Type}, dateType: {DateType}, od: {From}, do: {To})",
-            request.SubjectType, request.DateRange.DateType, currentFrom, currentTo);
+            request.SubjectType, request.DateRange.DateType, from, to);
 
-        while (hasMore && iteration < maxIterations && allInvoices.Count < maxResults)
+        while (hasMore && pagesProcessed < MaxPages && invoices.Count < maxResults)
         {
-            iteration++;
+            var page = await FetchPageAsync(request, from, to, pageOffset, pageSize, cancellationToken);
+            pagesProcessed++;
+            hasMore = page.HasMore;
+            permanentStorageHwmDate ??= page.PermanentStorageHwmDate;
 
-            var requestBody = new Dictionary<string, object?>
-            {
-                ["subjectType"] = request.SubjectType,
-                ["dateRange"] = new
-                {
-                    dateType = request.DateRange.DateType,
-                    from = currentFrom,
-                    to = currentTo
-                }
-            };
-
-            if (request.AmountFrom.HasValue || request.AmountTo.HasValue)
-            {
-                requestBody["amount"] = new
-                {
-                    type = "Brutto",
-                    from = request.AmountFrom,
-                    to = request.AmountTo
-                };
-            }
-
-            var contractorNip = request.ContractorNip?.Trim();
-            if (!string.IsNullOrEmpty(contractorNip))
-            {
-                if (request.SubjectType == "Subject1")
-                    requestBody["buyerIdentifier"] = new { type = "Nip", value = contractorNip };
-                else
-                    requestBody["sellerNip"] = contractorNip;
-            }
-
-            if (!string.IsNullOrWhiteSpace(request.InvoiceNumber))
-                requestBody["invoiceNumber"] = request.InvoiceNumber.Trim();
-
-            if (!string.IsNullOrWhiteSpace(request.Currency))
-                requestBody["currencyCodes"] = new[] { request.Currency.Trim().ToUpperInvariant() };
-
-            var requestBodyJson = JsonSerializer.Serialize(requestBody, _jsonOptions);
-
-            var url = $"invoices/query/metadata?sortOrder={sortOrder}&pageOffset={pageOffset}&pageSize={pageSize}";
-
-            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, url);
-            httpRequest.Headers.Add("Authorization", $"Bearer {_session.AccessToken}");
-            httpRequest.Content = new StringContent(requestBodyJson, Encoding.UTF8, "application/json");
-
-            using var response = await httpClient.SendAsync(httpRequest, cancellationToken);
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-                throw new KSeFApiException(
-                    $"Pobieranie metadanych faktur nie powiodło się: {KSeFErrorParser.Parse(content)}",
-                    response.StatusCode);
-
-            using var doc = JsonDocument.Parse(content);
-            var root = doc.RootElement;
-
-            var pageHasMore = root.TryGetProperty("hasMore", out var hasMoreEl) && hasMoreEl.GetBoolean();
-            var pageIsTruncated = root.TryGetProperty("isTruncated", out var truncEl) && truncEl.GetBoolean();
-            if (permanentStorageHwmDate == null &&
-                root.TryGetProperty("permanentStorageHwmDate", out var hwmEl) &&
-                hwmEl.ValueKind == JsonValueKind.String &&
-                hwmEl.TryGetDateTime(out var hwmDate))
-            {
-                permanentStorageHwmDate = hwmDate;
-            }
-            var newCount = 0;
-            var lastInvoiceDate = string.Empty;
-
-            if (root.TryGetProperty("invoices", out var invoicesEl) && invoicesEl.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var invEl in invoicesEl.EnumerateArray())
-                {
-                    var invoice = JsonSerializer.Deserialize<InvoiceMetadata>(invEl.GetRawText(), _jsonOptions);
-                    if (invoice == null) continue;
-
-                    var cursorDate = GetInvoiceDateForCursor(invoice, request.DateRange.DateType);
-                    if (!string.IsNullOrEmpty(cursorDate))
-                        lastInvoiceDate = cursorDate;
-
-                    if (!seenIds.Add(invoice.KsefNumber) || !MatchesClientSideFilters(invoice, request))
-                        continue;
-
-                    allInvoices.Add(invoice);
-                    newCount++;
-
-                    if (allInvoices.Count >= maxResults)
-                        break;
-                }
-            }
+            var pageInvoices = page.Invoices ?? [];
+            var newInvoices = pageInvoices
+                .Where(invoice => seenIds.Add(invoice.KsefNumber) && MatchesClientSideFilters(invoice, request))
+                .Take(maxResults - invoices.Count)
+                .ToList();
+            invoices.AddRange(newInvoices);
 
             _logger.LogInformation(
                 "Iter {Iter}: +{New} faktur (łącznie: {Total}, hasMore: {HasMore}, isTruncated: {Truncated})",
-                iteration, newCount, allInvoices.Count, pageHasMore, pageIsTruncated);
+                pagesProcessed, newInvoices.Count, invoices.Count, page.HasMore, page.IsTruncated);
 
-            if (!pageHasMore)
-            {
-                hasMore = false;
-                break;
-            }
-
-            if (allInvoices.Count >= maxResults)
-                break;
-
-            if (pageIsTruncated || (pageOffset + 1) * pageSize >= maxApiResults)
-            {
-                if (string.IsNullOrEmpty(lastInvoiceDate))
-                    break;
-
-                var newCursor = NormalizeToUtcString(lastInvoiceDate);
-                if (request.SortDescending)
-                {
-                    if (newCursor == currentTo) break;
-                    currentTo = newCursor;
-                }
-                else
-                {
-                    if (newCursor == currentFrom) break;
-                    currentFrom = newCursor;
-                }
-                pageOffset = 0;
-            }
-            else
+            var rangeExhausted = page.IsTruncated || (pageOffset + 1) * pageSize >= MaxResultsPerDateRange;
+            if (!rangeExhausted)
             {
                 pageOffset++;
+                continue;
             }
-        }
 
-        if (request.SortDescending)
-            allInvoices = allInvoices.OrderByDescending(i => i.InvoicingDate ?? i.PermanentStorageDate ?? DateTime.MinValue).ToList();
-        else
-            allInvoices = allInvoices.OrderBy(i => i.InvoicingDate ?? i.PermanentStorageDate ?? DateTime.MinValue).ToList();
+            var cursor = GetDateCursor(pageInvoices, request.DateRange.DateType);
+            if (cursor is null || cursor == (request.SortDescending ? to : from))
+                break;
+
+            if (request.SortDescending)
+                to = cursor;
+            else
+                from = cursor;
+
+            pageOffset = 0;
+        }
 
         _logger.LogInformation(
             "Pobieranie zakończone: {Count} faktur w {Iterations} iteracjach",
-            allInvoices.Count, iteration);
+            invoices.Count, pagesProcessed);
 
         return new InvoiceQueryResponse
         {
             HasMore = hasMore,
-            IsTruncated = hasMore || allInvoices.Count >= maxResults,
+            IsTruncated = hasMore || invoices.Count >= maxResults,
             PermanentStorageHwmDate = permanentStorageHwmDate,
-            Invoices = allInvoices,
-            TotalCount = allInvoices.Count,
+            Invoices = SortByDate(invoices, request.SortDescending),
+            TotalCount = invoices.Count,
             FetchedAt = DateTime.UtcNow,
-            PagesProcessed = iteration
+            PagesProcessed = pagesProcessed
         };
+    }
+
+    private async Task<InvoiceQueryResponse> FetchPageAsync(
+        InvoiceQueryRequest request,
+        string from,
+        string to,
+        int pageOffset,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var sortOrder = request.SortDescending ? "Desc" : "Asc";
+        var url = $"invoices/query/metadata?sortOrder={sortOrder}&pageOffset={pageOffset}&pageSize={pageSize}";
+
+        using var response = await _apiClient.PostJsonAsync(url, BuildQueryBody(request, from, to), cancellationToken);
+        var content = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+            throw new KSeFApiException(
+                $"Pobieranie metadanych faktur nie powiodło się: {KSeFErrorParser.Parse(content)}",
+                response.StatusCode);
+
+        return JsonSerializer.Deserialize<InvoiceQueryResponse>(content)
+            ?? throw new JsonException("KSeF zwrócił pustą odpowiedź na zapytanie o metadane faktur");
+    }
+
+    private static Dictionary<string, object> BuildQueryBody(InvoiceQueryRequest request, string from, string to)
+    {
+        var body = new Dictionary<string, object>
+        {
+            ["subjectType"] = request.SubjectType,
+            ["dateRange"] = new { dateType = request.DateRange.DateType, from, to }
+        };
+
+        if (request.AmountFrom.HasValue || request.AmountTo.HasValue)
+            body["amount"] = new { type = "Brutto", from = request.AmountFrom, to = request.AmountTo };
+
+        if (!string.IsNullOrWhiteSpace(request.ContractorNip))
+        {
+            var contractorNip = request.ContractorNip.Trim();
+            if (request.SubjectType == KSeFConstants.SubjectType.Subject1)
+                body["buyerIdentifier"] = new { type = "Nip", value = contractorNip };
+            else
+                body["sellerNip"] = contractorNip;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.InvoiceNumber))
+            body["invoiceNumber"] = request.InvoiceNumber.Trim();
+
+        if (!string.IsNullOrWhiteSpace(request.Currency))
+            body["currencyCodes"] = new[] { request.Currency.Trim().ToUpperInvariant() };
+
+        return body;
     }
 
     private static bool MatchesClientSideFilters(InvoiceMetadata invoice, InvoiceQueryRequest request)
@@ -248,7 +194,7 @@ public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
         if (string.IsNullOrWhiteSpace(request.ContractorName))
             return true;
 
-        var contractorName = request.SubjectType == "Subject1"
+        var contractorName = request.SubjectType == KSeFConstants.SubjectType.Subject1
             ? invoice.Buyer?.Name
             : invoice.Seller?.Name;
 
@@ -256,20 +202,29 @@ public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
             request.ContractorName.Trim(), StringComparison.OrdinalIgnoreCase) == true;
     }
 
-    private string GetInvoiceDateForCursor(InvoiceMetadata invoice, string dateType)
+    private static string? GetDateCursor(IEnumerable<InvoiceMetadata> invoices, string dateType)
     {
-        return dateType switch
-        {
-            "Issue" => invoice.IssueDate ?? string.Empty,
-            "Invoicing" => invoice.InvoicingDate?.ToString("O") ?? string.Empty,
-            _ => invoice.PermanentStorageDate?.ToString("O") ?? string.Empty
-        };
+        var lastDate = invoices
+            .Select(invoice => dateType switch
+            {
+                KSeFConstants.DateType.Issue => invoice.IssueDate,
+                KSeFConstants.DateType.Invoicing => invoice.InvoicingDate?.ToString("O"),
+                _ => invoice.PermanentStorageDate?.ToString("O")
+            })
+            .LastOrDefault(date => !string.IsNullOrEmpty(date));
+
+        return DateTimeOffset.TryParse(lastDate, out var parsed)
+            ? parsed.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ")
+            : lastDate;
     }
 
-    private static string NormalizeToUtcString(string dateString)
+    private static List<InvoiceMetadata> SortByDate(List<InvoiceMetadata> invoices, bool descending)
     {
-        if (DateTimeOffset.TryParse(dateString, out var dto))
-            return dto.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ");
-        return dateString;
+        static DateTime SortKey(InvoiceMetadata invoice) =>
+            invoice.InvoicingDate ?? invoice.PermanentStorageDate ?? DateTime.MinValue;
+
+        return descending
+            ? invoices.OrderByDescending(SortKey).ToList()
+            : invoices.OrderBy(SortKey).ToList();
     }
 }

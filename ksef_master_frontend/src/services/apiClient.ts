@@ -1,4 +1,4 @@
-import axios, { AxiosError, type AxiosInstance } from 'axios';
+import axios, { AxiosError, type AxiosInstance, type AxiosResponse } from 'axios';
 import { tokenStorage } from './tokenStorage';
 import { API_BASE_URL, HTTP_TIMEOUTS } from '../constants/api';
 
@@ -36,7 +36,7 @@ function attachUnauthorizedRedirect(client: AxiosInstance): void {
     );
 }
 
-function createClient(baseURL: string, timeout: number, withRedirect = false): AxiosInstance {
+export function createClient(baseURL: string, timeout: number, withRedirect = false): AxiosInstance {
     const client = axios.create({
         baseURL,
         headers: { 'Content-Type': 'application/json' },
@@ -69,6 +69,18 @@ export const ksefHttpClientLong = createClient(
     HTTP_TIMEOUTS.ksefLong,
     true
 );
+
+export async function unwrapResponse<T>(request: Promise<AxiosResponse<T>>): Promise<T> {
+    try {
+        const response = await request;
+        return response.data;
+    } catch (error) {
+        if (error instanceof AxiosError && error.response) {
+            return error.response.data as T;
+        }
+        throw error;
+    }
+}
 
 export function parseApiError(error: unknown): string {
     if (error instanceof AxiosError) {

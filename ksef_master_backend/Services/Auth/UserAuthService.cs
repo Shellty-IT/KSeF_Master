@@ -1,4 +1,5 @@
 ﻿// Services/Auth/UserAuthService.cs
+using KSeF.Backend.Mappers;
 using KSeF.Backend.Models.Data;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses;
@@ -63,7 +64,7 @@ public class UserAuthService : IUserAuthService
         {
             Success = true,
             Token = _jwtService.GenerateToken(user),
-            User = MapUserInfo(user)
+            User = UserMapper.MapToUserInfo(user)
         };
     }
 
@@ -88,14 +89,14 @@ public class UserAuthService : IUserAuthService
         {
             Success = true,
             Token = _jwtService.GenerateToken(user),
-            User = MapUserInfo(user)
+            User = UserMapper.MapToUserInfo(user)
         };
     }
 
     public async Task<UserInfo?> GetUserByIdAsync(int userId)
     {
         var user = await _userRepository.GetByIdWithCompanyAsync(userId);
-        return user == null ? null : MapUserInfo(user);
+        return user == null ? null : UserMapper.MapToUserInfo(user);
     }
 
     private static List<string> ValidateRegister(RegisterRequest request)
@@ -122,27 +123,4 @@ public class UserAuthService : IUserAuthService
 
     private static AppAuthResult Fail(string error) =>
         new() { Success = false, Error = error };
-
-    internal static UserInfo MapUserInfo(User user)
-    {
-        return new UserInfo
-        {
-            Id = user.Id,
-            Email = user.Email,
-            Name = user.Name,
-            Company = user.CompanyProfile != null
-                ? new CompanyInfo
-                {
-                    Id = user.CompanyProfile.Id,
-                    CompanyName = user.CompanyProfile.CompanyName,
-                    Nip = user.CompanyProfile.Nip,
-                    IsActive = user.CompanyProfile.IsActive,
-                    HasKsefToken = !string.IsNullOrEmpty(user.CompanyProfile.KsefTokenEncrypted),
-                    AuthMethod = user.CompanyProfile.AuthMethod,
-                    KsefEnvironment = user.CompanyProfile.KsefEnvironment,
-                    HasCertificate = !string.IsNullOrEmpty(user.CompanyProfile.CertificateEncrypted)
-                }
-                : null
-        };
-    }
 }

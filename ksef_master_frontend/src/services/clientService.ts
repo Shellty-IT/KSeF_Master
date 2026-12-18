@@ -24,11 +24,6 @@ export function getClients(): Client[] {
     }
 }
 
-// Zapisuje wszystkich klientów (nadpisuje całą listę)
-export function saveClients(clients: Client[]): void {
-    localStorage.setItem(STORAGE_KEYS.clients, JSON.stringify(clients));
-}
-
 // Zapisuje klienta (dodaje nowego lub aktualizuje istniejącego)
 export function saveClient(client: Omit<Client, 'id'> & { id?: number }): Client {
     const clients = getClients();
@@ -60,28 +55,6 @@ export function saveClient(client: Omit<Client, 'id'> & { id?: number }): Client
     return newClient;
 }
 
-// Dodaje nowego klienta (alias dla saveClient bez id)
-export function addClient(client: Omit<Client, 'id' | 'createdAt' | 'updatedAt'>): Client {
-    return saveClient(client);
-}
-
-// Aktualizuje istniejącego klienta
-export function updateClient(id: number, updates: Partial<Omit<Client, 'id' | 'createdAt'>>): Client | null {
-    const clients = getClients();
-    const index = clients.findIndex(c => c.id === id);
-
-    if (index === -1) return null;
-
-    clients[index] = {
-        ...clients[index],
-        ...updates,
-        updatedAt: new Date().toISOString(),
-    };
-
-    localStorage.setItem(STORAGE_KEYS.clients, JSON.stringify(clients));
-    return clients[index];
-}
-
 // Usuwa klienta
 export function deleteClient(id: number): boolean {
     const clients = getClients();
@@ -91,32 +64,4 @@ export function deleteClient(id: number): boolean {
 
     localStorage.setItem(STORAGE_KEYS.clients, JSON.stringify(filtered));
     return true;
-}
-
-// Znajduje klienta po NIP
-export function findClientByNip(nip: string): Client | undefined {
-    const clients = getClients();
-    const cleanNip = nip.replace(/[^0-9]/g, '');
-    return clients.find(c => c.nip.replace(/[^0-9]/g, '') === cleanNip);
-}
-
-// Znajduje klienta po ID
-export function findClientById(id: number): Client | undefined {
-    const clients = getClients();
-    return clients.find(c => c.id === id);
-}
-
-// Wyszukuje klientów po frazie (nazwa, NIP, adres)
-export function searchClients(query: string): Client[] {
-    if (!query.trim()) return getClients();
-
-    const clients = getClients();
-    const term = query.toLowerCase();
-
-    return clients.filter(client =>
-        client.name.toLowerCase().includes(term) ||
-        client.nip.includes(query) ||
-        (client.address?.toLowerCase().includes(term) ?? false) ||
-        (client.email?.toLowerCase().includes(term) ?? false)
-    );
 }

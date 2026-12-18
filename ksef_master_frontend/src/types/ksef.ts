@@ -17,11 +17,3 @@ export interface Invoice {
     nipSprzedawcy?: string;
     ksefEnvironment?: string;
 }
-
-export interface ListInvoicesParams {
-    page?: number;
-    pageSize?: number;
-    nip?: string;
-    status?: UpoStatus | '';
-    date?: { from?: string; to?: string };
-}

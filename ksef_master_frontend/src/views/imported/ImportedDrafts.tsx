@@ -21,18 +21,18 @@ export default function ImportedDrafts() {
                         </header>
 
                         <DraftsTable
-                            drafts={s.paged}
+                            drafts={s.pagination.pageItems}
                             isLoading={s.isLoading}
                             isFetching={s.isFetching}
                             error={s.error}
                             statusFilter={s.statusFilter}
                             setStatusFilter={s.setStatusFilter}
-                            pageSize={s.pageSize}
-                            setPage={s.setPage}
-                            setPageSize={s.setPageSize}
-                            total={s.total}
-                            totalPages={s.totalPages}
-                            pageClamped={s.pageClamped}
+                            pageSize={s.pagination.pageSize}
+                            setPage={s.pagination.setPage}
+                            onPageSizeChange={s.pagination.changePageSize}
+                            total={s.pagination.total}
+                            totalPages={s.pagination.totalPages}
+                            page={s.pagination.page}
                             isApprovePending={s.isApprovePending}
                             isRejectPending={s.isRejectPending}
                             onRefetch={s.refetch}

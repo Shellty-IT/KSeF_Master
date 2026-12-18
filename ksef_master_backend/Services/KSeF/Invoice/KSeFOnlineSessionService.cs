@@ -1,5 +1,4 @@
 ﻿// Services/KSeF/Invoice/KSeFOnlineSessionService.cs
-using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
 using KSeF.Backend.Infrastructure.KSeF;
@@ -13,8 +12,7 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFOnlineSessionService : IKSeFOnlineSessionService
 {
-    private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IKSeFEnvironmentService _environmentService;
+    private readonly IKSeFApiClient _apiClient;
     private readonly IKSeFAuthService _authService;
     private readonly IKSeFCryptoService _cryptoService;
     private readonly KSeFSessionManager _session;
@@ -23,15 +21,13 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     public KSeFOnlineSessionService(
-        IHttpClientFactory httpClientFactory,
-        IKSeFEnvironmentService environmentService,
+        IKSeFApiClient apiClient,
         IKSeFAuthService authService,
         IKSeFCryptoService cryptoService,
         KSeFSessionManager session,
         ILogger<KSeFOnlineSessionService> logger)
     {
-        _httpClientFactory = httpClientFactory;
-        _environmentService = environmentService;
+        _apiClient = apiClient;
         _authService = authService;
         _cryptoService = cryptoService;
         _session = session;
@@ -97,14 +93,9 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
                 }
             };
 
-            var content = new StringContent(
-                JsonSerializer.Serialize(requestBody),
-                Encoding.UTF8,
-                "application/json");
-
             _logger.LogInformation("Otwieram sesję online dla NIP: {Nip}", _session.Nip);
 
-            using var response = await SendAuthorizedAsync(HttpMethod.Post, "sessions/online", content, ct);
+            using var response = await _apiClient.PostJsonAsync("sessions/online", requestBody, ct);
             var responseBody = await response.Content.ReadAsStringAsync(ct);
 
             _logger.LogInformation("Open session response: {Status}", response.StatusCode);
@@ -134,7 +125,7 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
                 ValidUntil = sessionResponse.ValidUntil
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "Błąd otwierania sesji online");
             return Fail("Nie udało się otworzyć sesji online KSeF");
@@ -148,28 +139,9 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
         }
     }
 
-    private async Task<HttpResponseMessage> SendAuthorizedAsync(
-        HttpMethod method,
-        string relativeUrl,
-        HttpContent? content,
-        CancellationToken ct)
-    {
-        var client = _httpClientFactory.CreateClient("KSeF");
-        var environment = _session.Environment
-            ?? throw new InvalidOperationException("Brak środowiska dla aktywnej sesji KSeF");
-        client.BaseAddress = new Uri(_environmentService.GetApiBaseUrl(environment));
-        using var request = new HttpRequestMessage(method, relativeUrl);
-        request.Headers.Add("Authorization", $"Bearer {_session.AccessToken}");
-        if (content != null)
-            request.Content = content;
-        return await client.SendAsync(request, ct);
-    }
-
     private async Task<List<CertificateInfo>> FetchCertificatesAsync(string environment, CancellationToken ct)
     {
-        var client = _httpClientFactory.CreateClient("KSeF");
-        client.BaseAddress = new Uri(_environmentService.GetApiBaseUrl(environment));
-        using var response = await client.GetAsync("security/public-key-certificates", ct);
+        using var response = await _apiClient.GetPublicAsync("security/public-key-certificates", ct);
         var responseBody = await response.Content.ReadAsStringAsync(ct);
 
         if (!response.IsSuccessStatusCode)
@@ -177,28 +149,24 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
                 $"Błąd pobierania certyfikatów: {KSeFErrorParser.Parse(responseBody)}",
                 response.StatusCode);
 
-        try
-        {
-            var list = JsonSerializer.Deserialize<List<CertificateInfo>>(responseBody, JsonOptions);
-            if (list != null && list.Count > 0)
-            {
-                _session.SetCertificates(environment, list);
-                return list;
-            }
-        }
-        catch { }
+        var certificates = ParseCertificates(responseBody);
+        if (certificates.Count > 0)
+            _session.SetCertificates(environment, certificates);
 
-        var wrapper = JsonSerializer.Deserialize<CertificatesWrapper>(responseBody, JsonOptions);
-        var certs = wrapper?.Certificates ?? new List<CertificateInfo>();
-        _session.SetCertificates(environment, certs);
-        return certs;
+        return certificates;
+    }
+
+    private static List<CertificateInfo> ParseCertificates(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var certificates = root.ValueKind == JsonValueKind.Array
+            ? root
+            : root.GetProperty("certificates");
+
+        return certificates.Deserialize<List<CertificateInfo>>(JsonOptions) ?? [];
     }
 
     private static SessionResult Fail(string error) =>
         new() { Success = false, Error = error };
-
-    private class CertificatesWrapper
-    {
-        public List<CertificateInfo> Certificates { get; set; } = new();
-    }
 }

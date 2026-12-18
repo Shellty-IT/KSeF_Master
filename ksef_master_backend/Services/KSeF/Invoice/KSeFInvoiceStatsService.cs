@@ -1,4 +1,5 @@
-﻿using KSeF.Backend.Models.Requests;
+﻿using KSeF.Backend.Models.Constants;
+using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses.Invoice;
 using KSeF.Backend.Models.Responses.Stats;
 using KSeF.Backend.Services.Interfaces.KSeF;
@@ -25,8 +26,8 @@ public class KSeFInvoiceStatsService : IKSeFInvoiceStatsService
 
         _logger.LogInformation("Computing stats from {From} to {To}", periodFrom, periodTo);
 
-        var issued = await QueryPeriodAsync("Subject1", periodFrom, periodTo, cancellationToken);
-        var received = await QueryPeriodAsync("Subject2", periodFrom, periodTo, cancellationToken);
+        var issued = await QueryPeriodAsync(KSeFConstants.SubjectType.Subject1, periodFrom, periodTo, cancellationToken);
+        var received = await QueryPeriodAsync(KSeFConstants.SubjectType.Subject2, periodFrom, periodTo, cancellationToken);
 
         var stats = new InvoiceStatsResponse
         {
@@ -40,7 +41,7 @@ public class KSeFInvoiceStatsService : IKSeFInvoiceStatsService
             PeriodTo = periodTo
         };
 
-        stats.Monthly = ComputeMonthlyStats(issued, received);
+        stats.Monthly = ComputeMonthlyStats(issued.Invoices, received.Invoices);
         stats.TopContractors = ComputeTopContractors(issued.Invoices, received.Invoices);
         stats.ByCurrency = ComputeCurrencyStats(issued.Invoices.Concat(received.Invoices).ToList());
 
@@ -70,7 +71,7 @@ public class KSeFInvoiceStatsService : IKSeFInvoiceStatsService
                 {
                     From = windowFrom,
                     To = windowTo,
-                    DateType = "Invoicing"
+                    DateType = KSeFConstants.DateType.Invoicing
                 }
             }, cancellationToken);
 
@@ -92,37 +93,30 @@ public class KSeFInvoiceStatsService : IKSeFInvoiceStatsService
     }
 
     private static List<MonthlyStats> ComputeMonthlyStats(
-        InvoiceQueryResponse issued,
-        InvoiceQueryResponse received)
+        List<InvoiceMetadata> issuedInvoices,
+        List<InvoiceMetadata> receivedInvoices)
     {
-        var monthlyStats = new Dictionary<string, MonthlyStats>();
+        var issuedByMonth = GroupByMonth(issuedInvoices);
+        var receivedByMonth = GroupByMonth(receivedInvoices);
 
-        foreach (var inv in issued.Invoices)
-        {
-            if (!inv.InvoicingDate.HasValue) continue;
-            var month = inv.InvoicingDate.Value.ToString("yyyy-MM");
-
-            if (!monthlyStats.ContainsKey(month))
-                monthlyStats[month] = new MonthlyStats { Month = month };
-
-            monthlyStats[month].IssuedCount++;
-            monthlyStats[month].IssuedGross += inv.GrossAmount ?? 0;
-        }
-
-        foreach (var inv in received.Invoices)
-        {
-            if (!inv.InvoicingDate.HasValue) continue;
-            var month = inv.InvoicingDate.Value.ToString("yyyy-MM");
-
-            if (!monthlyStats.ContainsKey(month))
-                monthlyStats[month] = new MonthlyStats { Month = month };
-
-            monthlyStats[month].ReceivedCount++;
-            monthlyStats[month].ReceivedGross += inv.GrossAmount ?? 0;
-        }
-
-        return monthlyStats.Values.OrderBy(m => m.Month).ToList();
+        return issuedByMonth.Select(g => g.Key)
+            .Union(receivedByMonth.Select(g => g.Key))
+            .Order()
+            .Select(month => new MonthlyStats
+            {
+                Month = month,
+                IssuedCount = issuedByMonth[month].Count(),
+                IssuedGross = issuedByMonth[month].Sum(i => i.GrossAmount ?? 0),
+                ReceivedCount = receivedByMonth[month].Count(),
+                ReceivedGross = receivedByMonth[month].Sum(i => i.GrossAmount ?? 0)
+            })
+            .ToList();
     }
+
+    private static ILookup<string, InvoiceMetadata> GroupByMonth(IEnumerable<InvoiceMetadata> invoices) =>
+        invoices
+            .Where(i => i.InvoicingDate.HasValue)
+            .ToLookup(i => i.InvoicingDate!.Value.ToString("yyyy-MM"));
 
     private static Dictionary<string, int> ComputeTopContractors(
         IEnumerable<InvoiceMetadata> issuedInvoices,

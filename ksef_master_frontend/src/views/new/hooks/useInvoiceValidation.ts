@@ -1,10 +1,11 @@
 import { round2 } from '../../../helpers/money';
 import { isValidNip } from '../../../helpers/nip';
 import { isValidBankAccount } from '../utils';
-import type { InvoiceDraft, InvoiceTotals } from '../types';
+import type { Totals } from '../../../helpers/vat';
+import type { InvoiceDraft } from '../types';
 
 export function useInvoiceValidation() {
-    function validate(draft: InvoiceDraft, totals: InvoiceTotals): string[] {
+    function validate(draft: InvoiceDraft, totals: Totals): string[] {
         const errs: string[] = [];
 
         if (!draft.number.trim()) errs.push('Numer faktury jest wymagany.');

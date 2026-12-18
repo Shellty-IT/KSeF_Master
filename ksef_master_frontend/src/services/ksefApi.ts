@@ -2,7 +2,7 @@
 // Barrel re-export — wszystkie istniejące importy z tego pliku działają bez zmian.
 // Nowy kod powinien importować bezpośrednio z services/ksef/*.
 
-export type { Invoice, UpoStatus, ListInvoicesParams } from '../types/ksef';
+export type { Invoice, UpoStatus } from '../types/ksef';
 export type { CreateInvoiceRequest, GeneratePdfRequest } from '../types/invoice';
 
 export type {
@@ -40,17 +40,6 @@ export {
     sendInvoice,
     listIssued,
     listReceived,
-    getReceivedInvoices,
 } from './ksef/invoiceApi';
 
 export { downloadInvoicePdf } from './ksef/pdfApi';
-
-export type {
-    Contractor,
-    ContractorQueryParams,
-} from './ksef/contractorApi';
-
-export {
-    listContractors,
-    upsertContractor,
-} from './ksef/contractorApi';

@@ -79,12 +79,6 @@ export function dismissAlert(alertId: string): void {
     localStorage.setItem(DISMISSED_ALERTS_KEY, JSON.stringify([...dismissed].sort()));
 }
 
-export function undismissAlert(alertId: string): void {
-    const dismissed = getDismissedAlerts();
-    dismissed.delete(alertId);
-    localStorage.setItem(DISMISSED_ALERTS_KEY, JSON.stringify([...dismissed].sort()));
-}
-
 export function clearDismissedAlerts(): void {
     localStorage.removeItem(DISMISSED_ALERTS_KEY);
 }
@@ -306,25 +300,6 @@ function analyzeWithIndex(
         alertLevel: resolveLevel(alerts),
         alerts,
     };
-}
-
-export function analyzeInvoice(
-    invoice: Invoice,
-    allInvoices: Invoice[],
-    settings: AlertSettings,
-    knownContractors: ReadonlySet<string>,
-): FraudAnalysisResult {
-    const normalizedSettings = normalizeSettings(settings);
-    const preferences: Required<FraudAnalysisPreferences> = {
-        dismissedAlerts: getDismissedAlerts(),
-        knownContractors: new Set([...knownContractors].map(normalizeNip).filter(Boolean)),
-    };
-    return analyzeWithIndex(
-        invoice,
-        normalizedSettings,
-        preferences,
-        buildAnalysisIndex(allInvoices, normalizedSettings.duplicateWindowDays),
-    );
 }
 
 export function analyzeInvoices(

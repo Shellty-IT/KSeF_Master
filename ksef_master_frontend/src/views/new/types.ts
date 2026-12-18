@@ -1,9 +1,7 @@
 // src/views/new/types.ts
 import type { VatRate } from '../../helpers/vat';
-import type { SentInvoiceRecord } from '../../types/invoice';
 
 export type { VatRate };
-export type { SentInvoiceRecord };
 
 export interface InvoiceLineDraft {
     name: string;
@@ -68,11 +66,4 @@ export interface ImportedInvoiceData {
         method: string;
         dueDate: string;
     };
-}
-
-export interface InvoiceTotals {
-    net: number;
-    vat: number;
-    gross: number;
-    perRate: Record<string, { net: number; vat: number; gross: number }>;
 }

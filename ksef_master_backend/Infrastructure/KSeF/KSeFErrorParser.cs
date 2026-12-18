@@ -44,31 +44,4 @@ public static class KSeFErrorParser
             return responseBody.Length > 300 ? responseBody[..300] : responseBody;
         }
     }
-
-    public static string? ParseInvoiceError(string responseContent)
-    {
-        try
-        {
-            using var jsonDoc = JsonDocument.Parse(responseContent);
-            var root = jsonDoc.RootElement;
-
-            if (root.TryGetProperty("exception", out var exception))
-            {
-                if (exception.TryGetProperty("exceptionDetailList", out var details)
-                    && details.ValueKind == JsonValueKind.Array
-                    && details.GetArrayLength() > 0
-                    && details[0].TryGetProperty("exceptionDescription", out var desc))
-                    return desc.GetString();
-
-                if (exception.TryGetProperty("serviceCtx", out var ctx))
-                    return ctx.GetString();
-            }
-
-            if (root.TryGetProperty("message", out var message)) return message.GetString();
-            if (root.TryGetProperty("error", out var error)) return error.GetString();
-        }
-        catch { }
-
-        return null;
-    }
 }

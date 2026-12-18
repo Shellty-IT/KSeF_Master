@@ -1,5 +1,6 @@
 // src/services/ksef/pdfApi.ts
 import { API_BASE_URL } from '../../constants/api';
+import { downloadBlob } from '../../helpers/fileUtils';
 import { tokenStorage } from '../tokenStorage';
 import type { GeneratePdfRequest } from '../../types/invoice';
 
@@ -30,7 +31,6 @@ export async function downloadInvoicePdf(request: GeneratePdfRequest): Promise<v
     }
 
     const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
 
     const contentDisposition = response.headers.get('Content-Disposition');
     let fileName = 'faktura.pdf';
@@ -41,11 +41,5 @@ export async function downloadInvoicePdf(request: GeneratePdfRequest): Promise<v
         }
     }
 
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, fileName);
 }

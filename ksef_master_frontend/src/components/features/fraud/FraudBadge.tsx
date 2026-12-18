@@ -1,5 +1,5 @@
 import { useId, useState, type KeyboardEvent } from 'react';
-import type { FraudAnalysisResult, AlertLevel } from '../../../types/fraud';
+import type { FraudAnalysisResult } from '../../../types/fraud';
 import { dismissAlert, addKnownContractor } from '../../../services/fraudDetection';
 import { CheckCircle, AlertTriangle, AlertCircle, Lightbulb, X } from 'lucide-react';
 
@@ -126,24 +126,5 @@ export default function FraudBadge({ result, contractorNip, onDismiss }: FraudBa
                 </div>
             )}
         </div>
-    );
-}
-
-export function AlertLevelIndicator({ level }: { level: AlertLevel }) {
-    if (level === 'none') return null;
-
-    const config = {
-        high: { Icon: AlertCircle, label: 'Wysoki', cls: 'text-destructive bg-destructive/10 border-destructive/20' },
-        medium: { Icon: AlertTriangle, label: 'Średni', cls: 'text-warning-foreground bg-warning/15 border-warning/30' },
-        low: { Icon: Lightbulb, label: 'Niski', cls: 'text-muted-foreground bg-muted border-border' },
-    };
-
-    const { Icon, label, cls } = config[level];
-
-    return (
-        <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${cls}`}>
-            <Icon className="h-3 w-3" />
-            {label}
-        </span>
     );
 }

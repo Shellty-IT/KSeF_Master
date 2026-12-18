@@ -14,27 +14,15 @@ export function readFileAsText(file: File): Promise<string> {
     });
 }
 
-export function readFileAsBase64(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-            const result = reader.result as ArrayBuffer;
-            const bytes = new Uint8Array(result);
-
-            let binary = '';
-            const chunkSize = 8192;
-            for (let i = 0; i < bytes.length; i += chunkSize) {
-                const chunk = bytes.subarray(i, i + chunkSize);
-                binary += String.fromCharCode(...chunk);
-            }
-
-            resolve(btoa(binary));
-        };
-        reader.onerror = () => {
-            reject(new Error('Błąd odczytu pliku: ' + file.name));
-        };
-        reader.readAsArrayBuffer(file);
-    });
+export function downloadBlob(blob: Blob, fileName: string): void {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 }
 
 export async function pemFileToBase64(file: File): Promise<string> {

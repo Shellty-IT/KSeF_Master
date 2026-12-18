@@ -1,6 +1,7 @@
 ﻿// Services/Auth/CertificateService.cs
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using KSeF.Backend.Mappers;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses;
 using KSeF.Backend.Repositories;
@@ -65,7 +66,7 @@ public class CertificateService : ICertificateService
 
             try
             {
-                var cert = X509Certificate2.CreateFromPem(certText);
+                using var cert = X509Certificate2.CreateFromPem(certText);
                 _logger.LogInformation("Certificate parsed: {Subject}", cert.Subject);
             }
             catch (Exception ex)
@@ -85,8 +86,7 @@ public class CertificateService : ICertificateService
 
             _logger.LogInformation("Certificate uploaded for user {UserId}", userId);
 
-            var user = await _userRepository.GetByIdWithCompanyAsync(userId);
-            return new AppAuthResult { Success = true, User = UserAuthService.MapUserInfo(user!) };
+            return await SuccessAsync(userId);
         }
         catch (Exception ex)
         {
@@ -118,8 +118,7 @@ public class CertificateService : ICertificateService
         _logger.LogInformation("Auth method switched to {Method} for user {UserId}",
             request.AuthMethod, userId);
 
-        var user = await _userRepository.GetByIdWithCompanyAsync(userId);
-        return new AppAuthResult { Success = true, User = UserAuthService.MapUserInfo(user!) };
+        return await SuccessAsync(userId);
     }
 
     public async Task<AppAuthResult> DeleteCertificateAsync(int userId)
@@ -138,8 +137,7 @@ public class CertificateService : ICertificateService
 
         _logger.LogInformation("Certificate deleted for user {UserId}", userId);
 
-        var user = await _userRepository.GetByIdWithCompanyAsync(userId);
-        return new AppAuthResult { Success = true, User = UserAuthService.MapUserInfo(user!) };
+        return await SuccessAsync(userId);
     }
 
     public async Task<(byte[]? cert, byte[]? key, string? password)?> GetDecryptedCertificateAsync(int userId)
@@ -195,45 +193,38 @@ public class CertificateService : ICertificateService
         var company = await _companyRepository.GetByUserIdAsync(userId);
         if (company == null) return null;
 
-        var hasCert = !string.IsNullOrEmpty(company.CertificateEncrypted);
+        if (string.IsNullOrEmpty(company.CertificateEncrypted))
+            return new UserCertificateInfo();
 
-        if (!hasCert)
+        var info = new UserCertificateInfo
         {
-            return new UserCertificateInfo
-            {
-                HasCertificate = false,
-                HasPrivateKey = false,
-                IsPasswordProtected = false
-            };
-        }
+            HasCertificate = true,
+            HasPrivateKey = !string.IsNullOrEmpty(company.PrivateKeyEncrypted),
+            IsPasswordProtected = !string.IsNullOrEmpty(company.CertificatePasswordEncrypted),
+            UploadedAt = company.UpdatedAt ?? company.CreatedAt
+        };
 
         try
         {
-            var certBase64 = _encryption.Decrypt(company.CertificateEncrypted!);
-            var certBytes = Convert.FromBase64String(certBase64);
-            var cert = new X509Certificate2(certBytes);
+            var certBase64 = _encryption.Decrypt(company.CertificateEncrypted);
+            using var cert = new X509Certificate2(Convert.FromBase64String(certBase64));
 
-            return new UserCertificateInfo
-            {
-                HasCertificate = true,
-                HasPrivateKey = !string.IsNullOrEmpty(company.PrivateKeyEncrypted),
-                IsPasswordProtected = !string.IsNullOrEmpty(company.CertificatePasswordEncrypted),
-                UploadedAt = company.UpdatedAt ?? company.CreatedAt,
-                SubjectName = cert.Subject,
-                NotBefore = cert.NotBefore,
-                NotAfter = cert.NotAfter
-            };
+            info.SubjectName = cert.Subject;
+            info.NotBefore = cert.NotBefore;
+            info.NotAfter = cert.NotAfter;
         }
-        catch
+        catch (Exception ex)
         {
-            return new UserCertificateInfo
-            {
-                HasCertificate = true,
-                HasPrivateKey = !string.IsNullOrEmpty(company.PrivateKeyEncrypted),
-                IsPasswordProtected = !string.IsNullOrEmpty(company.CertificatePasswordEncrypted),
-                UploadedAt = company.UpdatedAt ?? company.CreatedAt
-            };
+            _logger.LogWarning(ex, "Failed to read certificate details for user {UserId}", userId);
         }
+
+        return info;
+    }
+
+    private async Task<AppAuthResult> SuccessAsync(int userId)
+    {
+        var user = await _userRepository.GetByIdWithCompanyAsync(userId);
+        return new AppAuthResult { Success = true, User = UserMapper.MapToUserInfo(user!) };
     }
 
     private static AppAuthResult Fail(string error) =>

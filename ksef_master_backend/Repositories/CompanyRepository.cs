@@ -12,11 +12,6 @@ public class CompanyRepository : ICompanyRepository
         _db = db;
     }
 
-    public async Task<CompanyProfile?> GetByIdAsync(int companyId)
-    {
-        return await _db.CompanyProfiles.FindAsync(companyId);
-    }
-
     public async Task<CompanyProfile?> GetByUserIdAsync(int userId)
     {
         return await _db.CompanyProfiles
@@ -39,17 +34,6 @@ public class CompanyRepository : ICompanyRepository
     public async Task UpdateAsync(CompanyProfile company)
     {
         _db.CompanyProfiles.Update(company);
-        await _db.SaveChangesAsync();
-    }
-
-    public async Task DeleteAsync(CompanyProfile company)
-    {
-        _db.CompanyProfiles.Remove(company);
-        await _db.SaveChangesAsync();
-    }
-
-    public async Task SaveChangesAsync()
-    {
         await _db.SaveChangesAsync();
     }
 }

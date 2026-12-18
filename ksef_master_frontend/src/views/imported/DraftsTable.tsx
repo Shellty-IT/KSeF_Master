@@ -14,10 +14,10 @@ interface Props {
     setStatusFilter: (v: StatusFilter) => void;
     pageSize: number;
     setPage: (v: number) => void;
-    setPageSize: (v: number) => void;
+    onPageSizeChange: (v: number) => void;
     total: number;
     totalPages: number;
-    pageClamped: number;
+    page: number;
     isApprovePending: boolean;
     isRejectPending: boolean;
     onRefetch: () => void;
@@ -29,8 +29,8 @@ interface Props {
 export default function DraftsTable({
     drafts, isLoading, isFetching, error,
     statusFilter, setStatusFilter,
-    pageSize, setPage, setPageSize,
-    total, totalPages, pageClamped,
+    pageSize, setPage, onPageSizeChange,
+    total, totalPages, page,
     isApprovePending, isRejectPending,
     onRefetch, onSelectDraft, onApproveAndEdit, onOpenRejectModal,
 }: Props) {
@@ -56,7 +56,7 @@ export default function DraftsTable({
                         Na stronę:
                         <select
                             value={pageSize}
-                            onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                            onChange={(e) => onPageSizeChange(Number(e.target.value))}
                             className="rounded-lg border border-border bg-card px-2 py-1.5 text-sm"
                         >
                             <option value={10}>10</option>
@@ -169,7 +169,7 @@ export default function DraftsTable({
                 </div>
             </div>
 
-            <InvoicePagination page={pageClamped} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+            <InvoicePagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
         </section>
     );
 }

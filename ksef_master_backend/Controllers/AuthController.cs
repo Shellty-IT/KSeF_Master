@@ -50,11 +50,7 @@ public class AuthController : BaseApiController
     [HttpGet("me")]
     public async Task<IActionResult> GetMe()
     {
-        var userId = GetUserId();
-        if (userId == null)
-            return Unauthorized(ApiResponse<object?>.Fail("Nieprawidłowy token"));
-
-        var user = await _userAuthService.GetUserByIdAsync(userId.Value);
+        var user = await _userAuthService.GetUserByIdAsync(RequireUserId());
         if (user == null)
             return NotFound(ApiResponse<object?>.Fail("Użytkownik nie istnieje"));
 

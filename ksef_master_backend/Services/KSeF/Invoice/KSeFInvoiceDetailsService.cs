@@ -9,19 +9,16 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
 {
-    private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IKSeFEnvironmentService _environmentService;
+    private readonly IKSeFApiClient _apiClient;
     private readonly KSeFSessionManager _sessionManager;
     private readonly ILogger<KSeFInvoiceDetailsService> _logger;
 
     public KSeFInvoiceDetailsService(
-        IHttpClientFactory httpClientFactory,
-        IKSeFEnvironmentService environmentService,
+        IKSeFApiClient apiClient,
         KSeFSessionManager sessionManager,
         ILogger<KSeFInvoiceDetailsService> logger)
     {
-        _httpClientFactory = httpClientFactory;
-        _environmentService = environmentService;
+        _apiClient = apiClient;
         _sessionManager = sessionManager;
         _logger = logger;
     }
@@ -33,14 +30,12 @@ public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
         if (!_sessionManager.IsAuthenticated)
             throw new UnauthorizedAccessException("Brak aktywnej sesji KSeF");
 
-        var client = CreateAuthenticatedClient();
-
         try
         {
             _logger.LogInformation("Fetching invoice details: {KsefNumber}", ksefNumber);
 
             var encodedKsefNumber = Uri.EscapeDataString(ksefNumber);
-            using var response = await client.GetAsync(
+            using var response = await _apiClient.GetAsync(
                 $"invoices/ksef/{encodedKsefNumber}",
                 cancellationToken);
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -79,22 +74,11 @@ public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
                 Items = parsed.Items
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Error fetching invoice details: {KsefNumber}", ksefNumber);
             return Fail("Nie udało się odczytać faktury zwróconej przez KSeF");
         }
-    }
-
-    private HttpClient CreateAuthenticatedClient()
-    {
-        var client = _httpClientFactory.CreateClient("KSeF");
-        var environment = _sessionManager.Environment
-            ?? throw new InvalidOperationException("Brak środowiska dla aktywnej sesji KSeF");
-        client.BaseAddress = new Uri(_environmentService.GetApiBaseUrl(environment));
-        client.DefaultRequestHeaders.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _sessionManager.AccessToken);
-        return client;
     }
 
     private static InvoiceDetailsResult Fail(string error) =>

@@ -14,9 +14,9 @@ public class PdfDocumentComposer
         _renderer = renderer;
     }
 
-    public Document Compose(GeneratePdfRequest request, byte[] qrCodeBytes, string verificationUrl, string qrUrl)
+    public Document Compose(GeneratePdfRequest request, byte[] qrCodeBytes, string verificationUrl)
     {
-        var hasQrCode = qrCodeBytes.Length > 0 && !string.IsNullOrEmpty(qrUrl);
+        var hasQrCode = qrCodeBytes.Length > 0 && !string.IsNullOrEmpty(verificationUrl);
 
         return Document.Create(container =>
         {

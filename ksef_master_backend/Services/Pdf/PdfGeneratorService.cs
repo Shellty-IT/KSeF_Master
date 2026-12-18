@@ -41,15 +41,10 @@ public class PdfGeneratorService : IPdfGeneratorService
         var verificationUrl = _urlBuilder.BuildVerificationUrl(sellerNip, issueDate, invoiceHash, environment);
         var qrCodeBytes = _qrGenerator.Generate(verificationUrl);
 
-        var document = _composer.Compose(request, qrCodeBytes, verificationUrl, verificationUrl);
+        var document = _composer.Compose(request, qrCodeBytes, verificationUrl);
 
         using var stream = new MemoryStream();
         document.GeneratePdf(stream);
         return stream.ToArray();
-    }
-
-    public Task<byte[]> GeneratePdfFromKsefAsync(string ksefNumber, CancellationToken ct = default)
-    {
-        throw new NotSupportedException("Pobieranie szczegółów z KSeF nie jest obsługiwane bezpośrednio.");
     }
 }

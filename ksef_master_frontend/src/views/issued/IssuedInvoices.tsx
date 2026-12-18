@@ -1,25 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import PrimaryButton from '../../components/ui/PrimaryButton';
 import InvoiceFilters from '../../components/features/invoices/InvoiceFilters';
 import KsefStatusAlerts from '../../components/features/ksef/KsefStatusAlerts';
+import InvoiceListToolbar from '../../components/features/invoices/InvoiceListToolbar';
 import InvoicePagination from '../../components/features/invoices/InvoicePagination';
+import InvoicesTable from '../../components/features/invoices/InvoicesTable';
+import SyncErrorAlert from '../../components/features/invoices/SyncErrorAlert';
 import { listIssued } from '../../services/ksefApi';
 import type { Invoice } from '../../types/ksef';
 import type { SentInvoiceRecord } from '../../types/invoice';
 import { useInvoiceFilters } from '../../hooks/useInvoiceFilters';
+import { usePagination } from '../../hooks/usePagination';
 import { useSyncInvoices } from '../../hooks/useSyncInvoices';
 import { useInvoicePdfDownload } from '../../hooks/useInvoicePdfDownload';
 import { useAuth } from '../../hooks/useAuth';
 import SideNav from '../../components/layout/SideNav';
 import TopBar from '../../components/layout/TopBar';
 import { loadSentInvoices } from '../../utils/sentInvoicesStorage';
-import { AlertTriangle, Loader2, FileDown } from 'lucide-react';
 
 export default function IssuedInvoices() {
     const { isKsefConnected, needsCompanySetup, ksefEnvironment } = useAuth();
-    const [page, setPage] = useState(1);
-    const [pageSize, setPageSize] = useState(25);
     const { downloadingPdf, download } = useInvoicePdfDownload();
 
     const sentInvoices = useMemo(() => loadSentInvoices(), []);
@@ -34,12 +34,7 @@ export default function IssuedInvoices() {
     const { sync, isSyncing, syncError } = useSyncInvoices({ queryKey: ['issuedInvoices'] });
     const { filters, setFilters, resetFilters, filteredInvoices, selection, toggleSelection, toggleSelectAll, selectedCount } = useInvoiceFilters(invoices);
 
-    const total = filteredInvoices.length;
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    const pageClamped = Math.min(page, totalPages);
-    const paged = filteredInvoices.slice((pageClamped - 1) * pageSize, pageClamped * pageSize);
-
-    const errorMessage = error ? 'Nie udało się pobrać faktur. Sprawdź, czy serwer backendu jest uruchomiony.' : null;
+    const { page, pageSize, total, totalPages, pageItems, setPage, changePageSize } = usePagination(filteredInvoices);
 
     function findLocalData(invoice: Invoice): SentInvoiceRecord | undefined {
         return sentInvoices.find(s => s.invoiceNumber === invoice.numerFaktury);
@@ -94,124 +89,36 @@ export default function IssuedInvoices() {
 
                         <KsefStatusAlerts needsCompanySetup={needsCompanySetup} isKsefConnected={isKsefConnected} />
 
-                        {syncError && (
-                            <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
-                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-                                <div>
-                                    <strong className="font-semibold text-warning-foreground">Błąd synchronizacji</strong>
-                                    <p className="mt-0.5 text-muted-foreground">{syncError}</p>
-                                </div>
-                            </div>
-                        )}
+                        <SyncErrorAlert message={syncError} />
 
-                        {/* Actions bar */}
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-3">
-                                {selectedCount > 0 && (
-                                    <span className="text-sm text-muted-foreground">Zaznaczono: {selectedCount}</span>
-                                )}
-                                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                                    {isFetching && !isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                                    <span>Wyników: {total}</span>
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <span className="text-sm text-muted-foreground">Na stronę:</span>
-                                <select
-                                    value={pageSize}
-                                    onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
-                                    className="h-9 rounded-lg border border-border bg-card px-2 text-sm"
-                                >
-                                    <option value={10}>10</option>
-                                    <option value={25}>25</option>
-                                    <option value={50}>50</option>
-                                    <option value={100}>100</option>
-                                </select>
-                                <PrimaryButton onClick={sync} disabled={!isKsefConnected || isSyncing}>
-                                    {isSyncing ? <><Loader2 className="h-4 w-4 animate-spin" />Synchronizacja...</> : 'Synchronizuj z KSeF'}
-                                </PrimaryButton>
-                            </div>
-                        </div>
+                        <InvoiceListToolbar
+                            selectedCount={selectedCount}
+                            total={total}
+                            isRefreshing={isFetching && !isLoading}
+                            pageSize={pageSize}
+                            onPageSizeChange={changePageSize}
+                            isKsefConnected={isKsefConnected}
+                            isSyncing={isSyncing}
+                            onSync={sync}
+                        />
 
                         <InvoiceFilters filters={filters} onChange={setFilters} onReset={resetFilters} />
 
-                        <div className="ks-card overflow-hidden">
-                            <div className="overflow-x-auto">
-                                {isLoading && (
-                                    <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                                        <Loader2 className="h-4 w-4 animate-spin" /> Pobieranie faktur z KSeF...
-                                    </div>
-                                )}
-                                {errorMessage && <div className="px-6 py-4 text-sm text-destructive">{errorMessage}</div>}
-                                {!isLoading && !errorMessage && (
-                                    <table className="w-full text-sm">
-                                        <thead className="ks-table-header">
-                                            <tr>
-                                                <th className="px-4 py-3 text-left">
-                                                    <input type="checkbox"
-                                                        checked={selection.isAllSelected && paged.length > 0}
-                                                        onChange={toggleSelectAll} title="Zaznacz wszystkie"
-                                                        className="rounded" />
-                                                </th>
-                                                <th>Data</th>
-                                                <th>Nr KSeF</th>
-                                                <th>Nr faktury</th>
-                                                <th>NIP nabywcy</th>
-                                                <th>Nazwa</th>
-                                                <th className="text-right">Brutto</th>
-                                                <th className="text-center">PDF</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-border">
-                                            {paged.length > 0 ? (
-                                                paged.map((row) => {
-                                                    const canPdf = canDownloadPdf(row);
-                                                    return (
-                                                        <tr key={row.numerKsef}
-                                                            className={`transition-colors hover:bg-muted/30 ${selection.selectedIds.has(row.numerKsef) ? 'bg-accent/5' : ''}`}>
-                                                            <td className="px-4 py-3">
-                                                                <input type="checkbox"
-                                                                    checked={selection.selectedIds.has(row.numerKsef)}
-                                                                    onChange={() => toggleSelection(row.numerKsef)}
-                                                                    className="rounded" />
-                                                            </td>
-                                                            <td className="px-4 py-3 text-foreground/70">{row.dataWystawienia}</td>
-                                                            <td className="px-4 py-3 font-mono text-[12px] text-foreground/60">{row.numerKsef}</td>
-                                                            <td className="px-4 py-3 font-medium text-foreground">{row.numerFaktury}</td>
-                                                            <td className="px-4 py-3 font-mono text-[12px] text-foreground">{row.nipKontrahenta}</td>
-                                                            <td className="px-4 py-3 max-w-[180px] truncate text-foreground">{row.nazwaKontrahenta || '—'}</td>
-                                                            <td className="px-4 py-3 text-right font-semibold text-foreground">
-                                                                {row.kwotaBrutto.toLocaleString('pl-PL', { style: 'currency', currency: 'PLN' })}
-                                                            </td>
-                                                            <td className="px-4 py-3 text-center">
-                                                                <button
-                                                                    className="inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground transition hover:bg-secondary hover:text-foreground disabled:opacity-40"
-                                                                    onClick={() => handleDownloadPdf(row)}
-                                                                    disabled={downloadingPdf === row.numerKsef || !canPdf}
-                                                                    title={canPdf ? 'Pobierz PDF z kodem QR' : 'Brak danych do PDF'}
-                                                                >
-                                                                    {downloadingPdf === row.numerKsef
-                                                                        ? <Loader2 className="h-4 w-4 animate-spin" />
-                                                                        : <FileDown className="h-4 w-4" />}
-                                                                </button>
-                                                            </td>
-                                                        </tr>
-                                                    );
-                                                })
-                                            ) : (
-                                                <tr>
-                                                    <td colSpan={8} className="py-12 text-center text-sm text-muted-foreground">
-                                                        {!isKsefConnected ? 'Połącz się z KSeF, aby wyświetlić faktury' : 'Brak faktur spełniających kryteria'}
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                    </table>
-                                )}
-                            </div>
-                        </div>
+                        <InvoicesTable
+                            invoices={pageItems}
+                            contractorNipLabel="NIP nabywcy"
+                            isLoading={isLoading}
+                            hasError={error !== null}
+                            isKsefConnected={isKsefConnected}
+                            selection={selection}
+                            onToggleSelection={toggleSelection}
+                            onToggleSelectAll={toggleSelectAll}
+                            downloadingInvoiceId={downloadingPdf}
+                            canDownloadPdf={canDownloadPdf}
+                            onDownloadPdf={handleDownloadPdf}
+                        />
 
-                        <InvoicePagination page={pageClamped} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+                        <InvoicePagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
                     </div>
                 </div>
             </main>

@@ -20,11 +20,7 @@ public class CompanyController : BaseApiController
     [HttpPost]
     public async Task<IActionResult> SetupCompany([FromBody] CompanySetupRequest request)
     {
-        var userId = GetUserId();
-        if (userId == null)
-            return Unauthorized(ApiResponse<object?>.Fail("Nieprawidłowy token"));
-
-        var result = await _companyService.SetupCompanyAsync(userId.Value, request);
+        var result = await _companyService.SetupCompanyAsync(RequireUserId(), request);
 
         if (!result.Success)
             return BadRequest(ApiResponse<object?>.Fail(result.Error ?? "Nieznany błąd"));
@@ -37,51 +33,24 @@ public class CompanyController : BaseApiController
     [HttpPut("profile")]
     public async Task<IActionResult> UpdateCompanyProfile([FromBody] UpdateCompanyProfileRequest request)
     {
-        var userId = GetUserId();
-        if (userId == null)
-            return Unauthorized(ApiResponse<object?>.Fail("Nieprawidłowy token"));
+        var result = await _companyService.UpdateCompanyProfileAsync(RequireUserId(), request);
 
-        var result = await _companyService.UpdateCompanyProfileAsync(userId.Value, request);
-
-        if (!result.Success)
-            return BadRequest(ApiResponse<object?>.Fail(result.Error ?? "Nieznany błąd"));
-
-        return Ok(ApiResponse<object>.Ok(
-            new { user = result.User },
-            "Profil firmy zaktualizowany"));
+        return UserResult(result, "Profil firmy zaktualizowany");
     }
 
     [HttpPut("token")]
     public async Task<IActionResult> UpdateKsefToken([FromBody] UpdateKsefTokenRequest request)
     {
-        var userId = GetUserId();
-        if (userId == null)
-            return Unauthorized(ApiResponse<object?>.Fail("Nieprawidłowy token"));
+        var result = await _companyService.UpdateKsefTokenAsync(RequireUserId(), request);
 
-        var result = await _companyService.UpdateKsefTokenAsync(userId.Value, request);
-
-        if (!result.Success)
-            return BadRequest(ApiResponse<object?>.Fail(result.Error ?? "Nieznany błąd"));
-
-        return Ok(ApiResponse<object>.Ok(
-            new { user = result.User },
-            "Token KSeF zaktualizowany"));
+        return UserResult(result, "Token KSeF zaktualizowany");
     }
 
     [HttpPut("environment")]
     public async Task<IActionResult> UpdateKsefEnvironment([FromBody] UpdateKsefEnvironmentRequest request)
     {
-        var userId = GetUserId();
-        if (userId == null)
-            return Unauthorized(ApiResponse<object?>.Fail("Nieprawidłowy token"));
+        var result = await _companyService.UpdateKsefEnvironmentAsync(RequireUserId(), request);
 
-        var result = await _companyService.UpdateKsefEnvironmentAsync(userId.Value, request);
-
-        if (!result.Success)
-            return BadRequest(ApiResponse<object?>.Fail(result.Error ?? "Nieznany błąd"));
-
-        return Ok(ApiResponse<object>.Ok(
-            new { user = result.User },
-            $"Środowisko KSeF zmienione na: {request.KsefEnvironment}"));
+        return UserResult(result, $"Środowisko KSeF zmienione na: {request.KsefEnvironment}");
     }
 }

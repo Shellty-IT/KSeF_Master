@@ -1,12 +1,11 @@
 // Controllers/ImportController.cs
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using KSeF.Backend.Middleware;
 using KSeF.Backend.Models;
 using KSeF.Backend.Models.Common;
-using KSeF.Backend.Models.Data;
 using KSeF.Backend.Models.Requests;
+using KSeF.Backend.Repositories;
 using KSeF.Backend.Services.External;
 using KSeF.Backend.Services.Interfaces.External;
 
@@ -18,18 +17,21 @@ public class ImportController : BaseApiController
 {
     private readonly IExternalDraftService _draftService;
     private readonly ExternalDraftValidator _validator;
-    private readonly AppDbContext _db;
+    private readonly ICompanyRepository _companyRepository;
+    private readonly IUserRepository _userRepository;
     private readonly ILogger<ImportController> _logger;
 
     public ImportController(
         IExternalDraftService draftService,
         ExternalDraftValidator validator,
-        AppDbContext db,
+        ICompanyRepository companyRepository,
+        IUserRepository userRepository,
         ILogger<ImportController> logger)
     {
         _draftService = draftService;
         _validator = validator;
-        _db = db;
+        _companyRepository = companyRepository;
+        _userRepository = userRepository;
         _logger = logger;
     }
 
@@ -40,10 +42,7 @@ public class ImportController : BaseApiController
         if (string.IsNullOrWhiteSpace(nip) || nip.Length != 10 || !nip.All(char.IsDigit))
             return BadRequest(new { success = false, message = "nip musi mieć dokładnie 10 cyfr" });
 
-        var profile = await _db.CompanyProfiles
-            .Where(c => c.Nip == nip && c.IsActive)
-            .Select(c => new { c.CompanyName })
-            .FirstOrDefaultAsync();
+        var profile = await _companyRepository.GetByNipAsync(nip);
 
         return Ok(new
         {
@@ -166,28 +165,15 @@ public class ImportController : BaseApiController
 
     private async Task<string?> GetCurrentUserNipAsync()
     {
-        var userId = GetUserId();
-        if (userId == null) return null;
-
-        return await _db.CompanyProfiles
-            .Where(c => c.UserId == userId.Value && c.IsActive)
-            .Select(c => c.Nip)
-            .FirstOrDefaultAsync();
+        var company = await _companyRepository.GetByUserIdAsync(RequireUserId());
+        return company?.Nip;
     }
 
     private async Task<(string? Nip, string ProcessedBy)> GetCurrentUserContextAsync()
     {
-        var userId = GetUserId();
-        if (userId == null) return (null, "unknown");
+        var user = await _userRepository.GetByIdWithCompanyAsync(RequireUserId());
+        var nip = user?.CompanyProfile is { IsActive: true } company ? company.Nip : null;
 
-        var profile = await _db.Users
-            .Where(u => u.Id == userId.Value)
-            .Select(u => new { u.Email, Nip = u.CompanyProfile != null ? u.CompanyProfile.Nip : null, Active = u.CompanyProfile != null && u.CompanyProfile.IsActive })
-            .FirstOrDefaultAsync();
-
-        if (profile == null || !profile.Active)
-            return (null, profile?.Email ?? "unknown");
-
-        return (profile.Nip, profile.Email);
+        return (nip, user?.Email ?? "unknown");
     }
 }

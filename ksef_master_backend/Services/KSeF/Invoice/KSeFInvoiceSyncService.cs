@@ -1,3 +1,4 @@
+using KSeF.Backend.Models.Constants;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses.Invoice;
 using KSeF.Backend.Repositories;
@@ -9,6 +10,10 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
 {
+    private const int DeltaOverlapSeconds = 30;
+    private const int InitialLookbackMonths = 3;
+    private const int WindowSizeMonths = 1;
+
     private readonly IKSeFAuthService _authService;
     private readonly KSeFSessionManager _session;
     private readonly IInvoiceRepository _invoiceRepository;
@@ -45,17 +50,19 @@ public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
         var existingNumbers = await _invoiceRepository.GetExistingKsefNumbersAsync(companyProfileId);
         var existingSet = new HashSet<string>(existingNumbers);
 
-        var subjectType = direction == "issued" ? "Subject1" : "Subject2";
+        var subjectType = direction == KSeFConstants.Direction.Issued
+            ? KSeFConstants.SubjectType.Subject1
+            : KSeFConstants.SubjectType.Subject2;
         var syncFrom = latestTimestamp.HasValue
-            ? latestTimestamp.Value.AddSeconds(-30)
-            : DateTime.UtcNow.AddMonths(-3);
+            ? latestTimestamp.Value.AddSeconds(-DeltaOverlapSeconds)
+            : DateTime.UtcNow.AddMonths(-InitialLookbackMonths);
         var syncTo = DateTime.UtcNow;
 
         _logger.LogInformation(
             "Delta sync [{Direction}] companyProfileId={CompanyProfileId} od {From} do {To}",
             direction, companyProfileId, syncFrom, syncTo);
 
-        var windows = BuildDateWindows(syncFrom, syncTo, months: 1);
+        var windows = BuildDateWindows(syncFrom, syncTo, WindowSizeMonths);
         var invoicesToUpsert = new List<InvoiceModel>();
         var newInvoiceCount = 0;
         var totalFetched = 0;
@@ -69,12 +76,11 @@ public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
                 SubjectType = subjectType,
                 DateRange = new DateRangeFilter
                 {
-                    DateType = "PermanentStorage",
+                    DateType = KSeFConstants.DateType.PermanentStorage,
                     From = windowFrom,
                     To = windowTo
                 },
-                SortDescending = false,
-                MaxResults = 9900
+                SortDescending = false
             };
 
             var queryResult = await _queryService.QueryInvoicesAsync(request, cancellationToken);

@@ -1,7 +1,6 @@
 // src/services/ksef/invoiceApi.ts
-import { AxiosError } from 'axios';
-import { ksefHttpClient, ksefHttpClientLong } from '../apiClient';
-import type { Invoice, UpoStatus } from '../../types/ksef';
+import { ksefHttpClient, ksefHttpClientLong, unwrapResponse } from '../apiClient';
+import type { Invoice } from '../../types/ksef';
 import type { CreateInvoiceRequest } from '../../types/invoice';
 
 export type KsefDateType = 'Issue' | 'Invoicing' | 'PermanentStorage';
@@ -71,13 +70,15 @@ export interface SyncInvoicesResponse {
     };
 }
 
+type InvoiceDirection = 'issued' | 'received';
+
 export interface CachedInvoice {
     id: number;
     companyProfileId: number;
     ksefReferenceNumber: string;
     nip: string;
     invoiceType: string;
-    direction: string;
+    direction: InvoiceDirection;
     invoiceNumber: string | null;
     sellerNip: string | null;
     sellerName: string | null;
@@ -104,98 +105,57 @@ export interface CachedInvoicesResponse {
     };
 }
 
-export async function getInvoices(request: InvoiceQueryRequest): Promise<InvoiceQueryResponse> {
-    try {
-        const response = await ksefHttpClient.post<InvoiceQueryResponse>('/invoices', request);
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as InvoiceQueryResponse;
-        }
-        throw error;
-    }
+export function getInvoices(request: InvoiceQueryRequest): Promise<InvoiceQueryResponse> {
+    return unwrapResponse(ksefHttpClient.post<InvoiceQueryResponse>('/invoices', request));
 }
 
-export async function getCachedInvoices(): Promise<CachedInvoicesResponse> {
-    try {
-        const response = await ksefHttpClient.get<CachedInvoicesResponse>('/invoices/cached');
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as CachedInvoicesResponse;
-        }
-        throw error;
-    }
+export function getCachedInvoices(): Promise<CachedInvoicesResponse> {
+    return unwrapResponse(ksefHttpClient.get<CachedInvoicesResponse>('/invoices/cached'));
 }
 
-export async function syncInvoices(): Promise<SyncInvoicesResponse> {
-    try {
-        const response = await ksefHttpClientLong.post<SyncInvoicesResponse>('/invoices/sync');
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as SyncInvoicesResponse;
-        }
-        throw error;
-    }
+export function syncInvoices(): Promise<SyncInvoicesResponse> {
+    return unwrapResponse(ksefHttpClientLong.post<SyncInvoicesResponse>('/invoices/sync'));
 }
 
-export async function sendInvoice(invoice: CreateInvoiceRequest): Promise<SendInvoiceResponse> {
-    try {
-        const response = await ksefHttpClient.post<SendInvoiceResponse>('/invoice/send', invoice);
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as SendInvoiceResponse;
-        }
-        throw error;
-    }
+export function sendInvoice(invoice: CreateInvoiceRequest): Promise<SendInvoiceResponse> {
+    return unwrapResponse(ksefHttpClient.post<SendInvoiceResponse>('/invoice/send', invoice));
 }
 
-export async function listIssued(): Promise<Invoice[]> {
+export function toInvoice(cached: CachedInvoice): Invoice {
+    const contractor = cached.direction === 'issued'
+        ? { name: cached.buyerName, nip: cached.buyerNip }
+        : { name: cached.sellerName, nip: cached.sellerNip };
+
+    return {
+        numerKsef: cached.ksefReferenceNumber,
+        numerFaktury: cached.invoiceNumber || '',
+        nazwaKontrahenta: contractor.name || '',
+        nipKontrahenta: contractor.nip || '',
+        kwotaBrutto: cached.grossAmount || 0,
+        dataWystawienia: cached.invoiceDate?.split('T')[0] || '',
+        status: 'accepted',
+        kwotaNetto: cached.netAmount || undefined,
+        kwotaVat: cached.vatAmount || undefined,
+        nazwaSprzedawcy: cached.sellerName || undefined,
+        nipSprzedawcy: cached.sellerNip || undefined,
+        invoiceHash: cached.invoiceHash || undefined,
+        ksefEnvironment: cached.ksefEnvironment,
+    };
+}
+
+async function listCachedInvoices(direction: InvoiceDirection): Promise<Invoice[]> {
     const response = await getCachedInvoices();
     if (!response.success || !response.data) return [];
 
     return response.data.invoices
-        .filter(i => i.direction === 'issued')
-        .map(invoice => ({
-            numerKsef: invoice.ksefReferenceNumber,
-            numerFaktury: invoice.invoiceNumber || '',
-            nazwaKontrahenta: invoice.buyerName || '',
-            nipKontrahenta: invoice.buyerNip || '',
-            kwotaBrutto: invoice.grossAmount || 0,
-            dataWystawienia: invoice.invoiceDate?.split('T')[0] || '',
-            status: 'accepted' as UpoStatus,
-            kwotaNetto: invoice.netAmount || undefined,
-            kwotaVat: invoice.vatAmount || undefined,
-            nazwaSprzedawcy: invoice.sellerName || undefined,
-            nipSprzedawcy: invoice.sellerNip || undefined,
-            invoiceHash: invoice.invoiceHash || undefined,
-            ksefEnvironment: invoice.ksefEnvironment,
-        }));
+        .filter(invoice => invoice.direction === direction)
+        .map(toInvoice);
 }
 
-export async function listReceived(): Promise<Invoice[]> {
-    const response = await getCachedInvoices();
-    if (!response.success || !response.data) return [];
-
-    return response.data.invoices
-        .filter(i => i.direction === 'received')
-        .map(invoice => ({
-            numerKsef: invoice.ksefReferenceNumber,
-            numerFaktury: invoice.invoiceNumber || '',
-            nazwaKontrahenta: invoice.sellerName || '',
-            nipKontrahenta: invoice.sellerNip || '',
-            kwotaBrutto: invoice.grossAmount || 0,
-            dataWystawienia: invoice.invoiceDate?.split('T')[0] || '',
-            status: 'accepted' as UpoStatus,
-            kwotaNetto: invoice.netAmount || undefined,
-            kwotaVat: invoice.vatAmount || undefined,
-            nazwaSprzedawcy: invoice.sellerName || undefined,
-            nipSprzedawcy: invoice.sellerNip || undefined,
-            invoiceHash: invoice.invoiceHash || undefined,
-            ksefEnvironment: invoice.ksefEnvironment,
-        }));
+export function listIssued(): Promise<Invoice[]> {
+    return listCachedInvoices('issued');
 }
 
-export const getReceivedInvoices = listReceived;
+export function listReceived(): Promise<Invoice[]> {
+    return listCachedInvoices('received');
+}

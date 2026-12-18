@@ -57,6 +57,59 @@ public class InvoiceXmlGeneratorTests
         Value(document, "P_15").Should().Be("0.12");
     }
 
+    [Fact]
+    public void Generate_reports_rates_from_one_band_in_a_single_summary_field()
+    {
+        var document = XDocument.Parse(_sut.Generate(ValidInvoice([
+            Item(100m, "23"),
+            Item(100m, "22"),
+            Item(50m, "np II")
+        ])));
+
+        var names = document.Descendants().Select(element => element.Name.LocalName).ToList();
+        names.Should().ContainSingle(name => name == "P_13_1");
+        names.Should().ContainSingle(name => name == "P_14_1");
+        Value(document, "P_13_1").Should().Be("200.00");
+        Value(document, "P_14_1").Should().Be("45.00");
+        Value(document, "P_13_8").Should().Be("50.00");
+        Value(document, "P_15").Should().Be("295.00");
+    }
+
+    [Fact]
+    public void Generate_escapes_every_user_supplied_value()
+    {
+        const string text = "1</X><Y>&\"";
+        var request = ValidInvoice([Item(1m, "23")]);
+        request.Payment = new PaymentData { DueDate = text, BankAccount = text, Paid = true, PaidDate = text };
+        request.CorrectionData = new CorrectionData
+        {
+            OriginalInvoiceNumber = text,
+            OriginalIssueDate = text,
+            OriginalKsefNumber = text,
+            Reason = text
+        };
+
+        var document = XDocument.Parse(_sut.Generate(request));
+
+        foreach (var name in new[]
+                 {
+                     "Termin", "NrRB", "DataZaplaty", "NrFaKorygowanej",
+                     "DataWystFaKorygowanej", "NrKSeFFaKorygowanej", "PrzyczynaKorekty"
+                 })
+        {
+            Value(document, name).Should().Be(text);
+        }
+    }
+
+    private static InvoiceItem Item(decimal unitPriceNet, string vatRate) => new()
+    {
+        Name = "Usługa",
+        Unit = "szt.",
+        Quantity = 1m,
+        UnitPriceNet = unitPriceNet,
+        VatRate = vatRate
+    };
+
     private static string? Value(XDocument document, string localName) =>
         document.Descendants().FirstOrDefault(element => element.Name.LocalName == localName)?.Value;
 

@@ -1,5 +1,5 @@
 // src/services/externalDraftsApi.ts
-import axios, { AxiosError } from 'axios';
+import type { AxiosResponse } from 'axios';
 import type {
     ExternalDraft,
     ExternalDraftsResponse,
@@ -7,69 +7,41 @@ import type {
     ExternalDraftStatus
 } from '../types/externalDraft';
 import { API_BASE_URL, HTTP_TIMEOUTS } from '../constants/api';
-import { tokenStorage } from './tokenStorage';
+import { createClient, unwrapResponse } from './apiClient';
 
-const apiClient = axios.create({
-    baseURL: `${API_BASE_URL}/api/v1/import`,
-    headers: { 'Content-Type': 'application/json' },
-    timeout: HTTP_TIMEOUTS.default,
-});
+const draftsHttpClient = createClient(`${API_BASE_URL}/api/v1/import`, HTTP_TIMEOUTS.default);
 
-apiClient.interceptors.request.use((config) => {
-    const token = tokenStorage.get();
-    if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-});
-
-export async function getDrafts(status?: ExternalDraftStatus): Promise<ExternalDraftsResponse> {
+async function requestDrafts<T>(
+    request: Promise<AxiosResponse<T>>,
+    connectionErrorMessage: string
+): Promise<T | { success: false; error: string }> {
     try {
-        const params = status ? { status } : {};
-        const response = await apiClient.get<ExternalDraftsResponse>('/drafts', { params });
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as ExternalDraftsResponse;
-        }
-        return { success: false, error: 'Nie udało się pobrać szkiców' };
+        return await unwrapResponse(request);
+    } catch {
+        return { success: false, error: connectionErrorMessage };
     }
 }
 
-export async function getDraft(id: string): Promise<ExternalDraftResponse> {
-    try {
-        const response = await apiClient.get<ExternalDraftResponse>(`/drafts/${id}`);
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as ExternalDraftResponse;
-        }
-        return { success: false, error: 'Nie udało się pobrać szkicu' };
-    }
+export function getDrafts(status?: ExternalDraftStatus): Promise<ExternalDraftsResponse> {
+    const params = status ? { status } : {};
+    return requestDrafts(
+        draftsHttpClient.get<ExternalDraftsResponse>('/drafts', { params }),
+        'Nie udało się pobrać szkiców'
+    );
 }
 
-export async function approveDraft(id: string): Promise<ExternalDraftResponse> {
-    try {
-        const response = await apiClient.post<ExternalDraftResponse>(`/drafts/${id}/approve`);
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as ExternalDraftResponse;
-        }
-        return { success: false, error: 'Nie udało się zatwierdzić szkicu' };
-    }
+export function approveDraft(id: string): Promise<ExternalDraftResponse> {
+    return requestDrafts(
+        draftsHttpClient.post<ExternalDraftResponse>(`/drafts/${id}/approve`),
+        'Nie udało się zatwierdzić szkicu'
+    );
 }
 
-export async function rejectDraft(id: string, reason: string): Promise<ExternalDraftResponse> {
-    try {
-        const response = await apiClient.post<ExternalDraftResponse>(`/drafts/${id}/reject`, { reason });
-        return response.data;
-    } catch (error) {
-        if (error instanceof AxiosError && error.response) {
-            return error.response.data as ExternalDraftResponse;
-        }
-        return { success: false, error: 'Nie udało się odrzucić szkicu' };
-    }
+export function rejectDraft(id: string, reason: string): Promise<ExternalDraftResponse> {
+    return requestDrafts(
+        draftsHttpClient.post<ExternalDraftResponse>(`/drafts/${id}/reject`, { reason }),
+        'Nie udało się odrzucić szkicu'
+    );
 }
 
 export function mapDraftToInvoiceForm(draft: ExternalDraft) {

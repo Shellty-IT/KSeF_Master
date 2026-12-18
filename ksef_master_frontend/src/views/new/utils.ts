@@ -1,8 +1,8 @@
 // src/views/new/utils.ts
 import { sanitizeNip } from '../../helpers/nip';
-import { getSeller } from '../../services/settings';
-import type { Party, InvoiceDraft, SentInvoiceRecord, ImportedInvoiceData, VatRate } from './types';
-import { DRAFT_KEY, SELLER_KEY, emptyParty, emptyLine } from './constants';
+import { getSeller, SELLER_KEY } from '../../services/settings';
+import type { Party, InvoiceDraft, ImportedInvoiceData, VatRate } from './types';
+import { DRAFT_KEY, emptyParty, emptyLine } from './constants';
 import { STORAGE_KEYS } from '../../constants/storage';
 
 export function today(): string {
@@ -61,20 +61,9 @@ export function loadDraft(sessionNip?: string | null): InvoiceDraft | null {
     }
 }
 
-export function saveSentInvoice(record: SentInvoiceRecord): void {
-    try {
-        const raw = localStorage.getItem(STORAGE_KEYS.sentInvoices);
-        const existing: SentInvoiceRecord[] = raw ? JSON.parse(raw) : [];
-        existing.unshift(record);
-        localStorage.setItem(STORAGE_KEYS.sentInvoices, JSON.stringify(existing.slice(0, 100)));
-    } catch {
-        // fallback
-    }
-}
-
-export function mapVatRateToKsef(vatRate: VatRate): string {
-    if (typeof vatRate === 'number') return String(vatRate);
-    return vatRate.toLowerCase();
+export function saveDraft(draft: InvoiceDraft): void {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    localStorage.setItem(SELLER_KEY, JSON.stringify(draft.seller));
 }
 
 export function isValidBankAccount(account: string | undefined): boolean {
@@ -152,8 +141,6 @@ export function loadImportedData(): { draft: InvoiceDraft; draftId: string } | n
                 dueDate: data.payment?.dueDate || addDays(data.issueDate, 14),
             },
         };
-
-        sessionStorage.removeItem(STORAGE_KEYS.importedInvoiceData);
 
         return { draft, draftId };
     } catch {

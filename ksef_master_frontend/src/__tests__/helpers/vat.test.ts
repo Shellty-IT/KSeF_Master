@@ -107,4 +107,15 @@ describe('sumTotals', () => {
         expect(totals.gross).toBe(223)
         expect(totals.perRate['ZW'].vat).toBe(0)
     })
+
+    it('rounds sums per rate and uses the given rate labels', () => {
+        const lines: CalcInput[] = [
+            { qty: 1, priceNet: 0.1, vatRate: 23 },
+            { qty: 1, priceNet: 0.2, vatRate: 23 },
+            { qty: 1, priceNet: 10, vatRate: 'NP' },
+        ]
+        const { perRate } = sumTotals(lines, rate => typeof rate === 'number' ? `${rate}%` : rate)
+        expect(Object.keys(perRate)).toEqual(['23%', 'NP'])
+        expect(perRate['23%'].net).toBe(0.3)
+    })
 })

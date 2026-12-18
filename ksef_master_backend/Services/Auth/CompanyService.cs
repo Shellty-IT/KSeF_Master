@@ -1,4 +1,5 @@
 ﻿// Services/Auth/CompanyService.cs
+using KSeF.Backend.Mappers;
 using KSeF.Backend.Models.Data;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses;
@@ -34,10 +35,6 @@ public class CompanyService : ICompanyService
 
     public async Task<AppAuthResult> SetupCompanyAsync(int userId, CompanySetupRequest request)
     {
-        var errors = ValidateCompanySetup(request);
-        if (errors.Count > 0)
-            return Fail(string.Join("; ", errors));
-
         var user = await _userRepository.GetByIdWithCompanyAsync(userId);
         if (user == null)
             return Fail("Użytkownik nie istnieje");
@@ -68,7 +65,7 @@ public class CompanyService : ICompanyService
         {
             Success = true,
             Token = _jwtService.GenerateToken(user),
-            User = UserAuthService.MapUserInfo(user)
+            User = UserMapper.MapToUserInfo(user)
         };
     }
 
@@ -101,8 +98,7 @@ public class CompanyService : ICompanyService
         _logger.LogInformation("Company profile updated for user {UserId}: {CompanyName}, NIP {Nip}",
             userId, request.CompanyName, request.Nip);
 
-        var user = await _userRepository.GetByIdWithCompanyAsync(userId);
-        return new AppAuthResult { Success = true, User = UserAuthService.MapUserInfo(user!) };
+        return await SuccessAsync(userId);
     }
 
     public async Task<AppAuthResult> UpdateKsefEnvironmentAsync(int userId, UpdateKsefEnvironmentRequest request)
@@ -125,8 +121,7 @@ public class CompanyService : ICompanyService
         _logger.LogInformation("KSeF environment switched to {Environment} for user {UserId}",
             request.KsefEnvironment, userId);
 
-        var user = await _userRepository.GetByIdWithCompanyAsync(userId);
-        return new AppAuthResult { Success = true, User = UserAuthService.MapUserInfo(user!) };
+        return await SuccessAsync(userId);
     }
 
     public async Task<AppAuthResult> UpdateKsefTokenAsync(int userId, UpdateKsefTokenRequest request)
@@ -148,8 +143,7 @@ public class CompanyService : ICompanyService
 
         _logger.LogInformation("KSeF token updated for user {UserId}", userId);
 
-        var user = await _userRepository.GetByIdWithCompanyAsync(userId);
-        return new AppAuthResult { Success = true, User = UserAuthService.MapUserInfo(user!) };
+        return await SuccessAsync(userId);
     }
 
     public async Task<string?> GetDecryptedKsefTokenAsync(int userId)
@@ -169,31 +163,14 @@ public class CompanyService : ICompanyService
         }
     }
 
+    private async Task<AppAuthResult> SuccessAsync(int userId)
+    {
+        var user = await _userRepository.GetByIdWithCompanyAsync(userId);
+        return new AppAuthResult { Success = true, User = UserMapper.MapToUserInfo(user!) };
+    }
+
     private static AppAuthResult Fail(string error) =>
         new() { Success = false, Error = error };
-
-    private static List<string> ValidateCompanySetup(CompanySetupRequest request)
-    {
-        var errors = new List<string>();
-
-        if (string.IsNullOrWhiteSpace(request.CompanyName))
-            errors.Add("Nazwa firmy jest wymagana");
-
-        if (string.IsNullOrWhiteSpace(request.Nip))
-            errors.Add("NIP jest wymagany");
-        else if (request.Nip.Trim().Length != 10 || !request.Nip.Trim().All(char.IsDigit))
-            errors.Add("NIP musi mieć dokładnie 10 cyfr");
-
-        if (string.IsNullOrWhiteSpace(request.KsefToken))
-            errors.Add("Token KSeF jest wymagany");
-        else if (!request.KsefToken.Contains('|'))
-            errors.Add("Nieprawidłowy format tokenu KSeF");
-
-        if (request.KsefEnvironment != "Test" && request.KsefEnvironment != "Production")
-            errors.Add("Dozwolone środowiska: 'Test' lub 'Production'");
-
-        return errors;
-    }
 
     private static List<string> ValidateCompanyProfile(UpdateCompanyProfileRequest request)
     {

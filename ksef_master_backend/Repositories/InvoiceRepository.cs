@@ -98,9 +98,4 @@ public class InvoiceRepository : IInvoiceRepository
             .Where(i => i.CompanyProfileId == companyProfileId)
             .ExecuteDeleteAsync();
     }
-
-    public async Task SaveChangesAsync()
-    {
-        await _db.SaveChangesAsync();
-    }
 }

@@ -1,4 +1,5 @@
 // src/services/reportsData.ts
+import { round2 } from '../helpers/money';
 import type { Invoice } from './ksefApi';
 
 export type DocKind = 'issued' | 'received';
@@ -36,56 +37,30 @@ export function clearAllReports() {
     localStorage.removeItem(STORAGE_KEY);
 }
 
-export function addReport(report: ReportInvoice) {
-    const existing = getAllReports();
-    if (!existing.find(r => r.number === report.number)) {
-        existing.unshift(report);
-        replaceAllReports(existing);
-    }
+function toReportInvoice(invoice: Invoice, type: DocKind): ReportInvoice {
+    const gross = invoice.kwotaBrutto || 0;
+    const net = invoice.kwotaNetto || round2(gross / 1.23);
+    const vat = invoice.kwotaVat || round2(gross - net);
+
+    return {
+        id: invoice.numerKsef || `${type}-${invoice.numerFaktury}-${Date.now()}`,
+        type,
+        number: invoice.numerFaktury,
+        issueDate: invoice.dataWystawienia,
+        counterparty: {
+            name: invoice.nazwaKontrahenta || 'Nieznany',
+            nip: invoice.nipKontrahenta,
+        },
+        totals: { net, vat, gross },
+        vatRate: '23%',
+    };
 }
 
-export function syncFromKsefData(issuedInvoices: Invoice[], receivedInvoices: Invoice[]) {
-    const reports: ReportInvoice[] = [];
-
-    for (const inv of issuedInvoices) {
-        const gross = inv.kwotaBrutto || 0;
-        const net = inv.kwotaNetto || Math.round((gross / 1.23) * 100) / 100;
-        const vat = inv.kwotaVat || Math.round((gross - net) * 100) / 100;
-
-        reports.push({
-            id: inv.numerKsef || `issued-${inv.numerFaktury}-${Date.now()}`,
-            type: 'issued',
-            number: inv.numerFaktury,
-            issueDate: inv.dataWystawienia,
-            counterparty: {
-                name: inv.nazwaKontrahenta || 'Nieznany',
-                nip: inv.nipKontrahenta,
-            },
-            totals: { net, vat, gross },
-            vatRate: '23%',
-        });
-    }
-
-    for (const inv of receivedInvoices) {
-        const gross = inv.kwotaBrutto || 0;
-        const net = inv.kwotaNetto || Math.round((gross / 1.23) * 100) / 100;
-        const vat = inv.kwotaVat || Math.round((gross - net) * 100) / 100;
-
-        reports.push({
-            id: inv.numerKsef || `received-${inv.numerFaktury}-${Date.now()}`,
-            type: 'received',
-            number: inv.numerFaktury,
-            issueDate: inv.dataWystawienia,
-            counterparty: {
-                name: inv.nazwaKontrahenta || inv.nazwaSprzedawcy || 'Nieznany',
-                nip: inv.nipKontrahenta || inv.nipSprzedawcy,
-            },
-            totals: { net, vat, gross },
-            vatRate: '23%',
-        });
-    }
-
-    reports.sort((a, b) => b.issueDate.localeCompare(a.issueDate));
+export function syncFromKsefData(issuedInvoices: Invoice[], receivedInvoices: Invoice[]): ReportInvoice[] {
+    const reports = [
+        ...issuedInvoices.map(invoice => toReportInvoice(invoice, 'issued')),
+        ...receivedInvoices.map(invoice => toReportInvoice(invoice, 'received')),
+    ].sort((a, b) => b.issueDate.localeCompare(a.issueDate));
 
     replaceAllReports(reports);
     return reports;

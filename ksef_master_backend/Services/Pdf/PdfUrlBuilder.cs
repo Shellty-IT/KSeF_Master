@@ -1,6 +1,5 @@
-﻿using KSeF.Backend.Services.Interfaces.KSeF;
-
-using System.Globalization;
+﻿using System.Globalization;
+using KSeF.Backend.Services.Interfaces.KSeF;
 
 namespace KSeF.Backend.Services.Pdf;
 
@@ -26,21 +25,6 @@ public class PdfUrlBuilder
         var baseUrl = _environmentService.GetQrBaseUrl(environment).TrimEnd('/');
 
         return $"{baseUrl}/client-app/invoice/{sellerNip}/{formattedDate}/{hashBase64Url}";
-    }
-
-    public string BuildQrUrl(string sellerNip, string issueDate, string invoiceHash, string environment)
-    {
-        if (!IsNip(sellerNip))
-            return string.Empty;
-
-        var formattedDate = FormatDateForUrl(issueDate);
-        var hashBase64Url = ConvertToBase64Url(invoiceHash);
-        if (formattedDate is null || hashBase64Url is null)
-            return string.Empty;
-
-        var baseUrl = _environmentService.GetQrBaseUrl(environment).TrimEnd('/');
-
-        return $"{baseUrl}/{sellerNip}/{formattedDate}/{hashBase64Url}";
     }
 
     private static string? FormatDateForUrl(string issueDate)

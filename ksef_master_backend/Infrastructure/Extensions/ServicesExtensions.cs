@@ -41,7 +41,6 @@ public static class ServicesExtensions
     {
         services.AddHttpContextAccessor();
         services.AddSingleton<KSeFSessionManager>();
-        services.AddScoped<IExternalDraftService, ExternalDraftService>();
         services.AddSingleton<ExternalDraftValidator>();
         services.AddSingleton<ITokenEncryptionService, TokenEncryptionService>();
     }
@@ -77,6 +76,7 @@ public static class ServicesExtensions
 
     private static void RegisterKSeFInvoiceServices(IServiceCollection services)
     {
+        services.AddScoped<IKSeFApiClient, KSeFApiClient>();
         services.AddScoped<IKSeFInvoiceQueryService, KSeFInvoiceQueryService>();
         services.AddScoped<IKSeFInvoiceSyncService, KSeFInvoiceSyncService>();
         services.AddScoped<IKSeFInvoiceDetailsService, KSeFInvoiceDetailsService>();
@@ -104,6 +104,7 @@ public static class ServicesExtensions
     private static void RegisterOtherServices(IServiceCollection services)
     {
         services.AddScoped<InvoiceXmlGenerator>();
+        services.AddScoped<IExternalDraftService, ExternalDraftService>();
     }
 
     private static void RegisterRateLimiting(IServiceCollection services)

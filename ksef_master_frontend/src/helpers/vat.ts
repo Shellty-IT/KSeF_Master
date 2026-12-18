@@ -39,14 +39,14 @@ export interface Totals {
     perRate: Record<string, { net: number; vat: number; gross: number }>;
 }
 
-export function sumTotals(lines: CalcInput[]): Totals {
+export function sumTotals(lines: CalcInput[], formatRate: (rate: VatRate) => string = String): Totals {
     const perRate = new Map<string, { net: number; vat: number; gross: number }>();
     let net = 0, vat = 0, gross = 0;
 
     for (const l of lines) {
         const c = calcLine(l);
         net += c.net; vat += c.vat; gross += c.gross;
-        const key = String(c.rate);
+        const key = formatRate(c.rate);
         const bucket = perRate.get(key) || { net: 0, vat: 0, gross: 0 };
         bucket.net += c.net; bucket.vat += c.vat; bucket.gross += c.gross;
         perRate.set(key, bucket);

@@ -1,6 +1,6 @@
 // src/hooks/useServerHealth.ts
 import { useState, useEffect, useCallback } from 'react';
-import { API_BASE_URL, SERVER_HEALTH_CONFIG } from '../constants/api';
+import { API_BASE_URL, HTTP_TIMEOUTS, SERVER_HEALTH_CONFIG } from '../constants/api';
 
 const HEALTH_ENDPOINT = `${API_BASE_URL}${SERVER_HEALTH_CONFIG.endpoint}`;
 const MAX_RETRIES = SERVER_HEALTH_CONFIG.maxRetries;
@@ -22,7 +22,7 @@ export function useServerHealth(autoCheck: boolean = true): UseServerHealthResul
     const checkHealth = useCallback(async (): Promise<boolean> => {
         try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
+            const timeoutId = setTimeout(() => controller.abort(), HTTP_TIMEOUTS.health);
 
             const response = await fetch(HEALTH_ENDPOINT, {
                 method: 'GET',

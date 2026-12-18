@@ -1,14 +1,25 @@
 ﻿using System.Globalization;
 using System.Text;
+using System.Xml.Linq;
 using KSeF.Backend.Models.Requests;
 
 namespace KSeF.Backend.Services.Invoice;
 
 public class InvoiceXmlGenerator
 {
-    private readonly ILogger<InvoiceXmlGenerator> _logger;
+    private static readonly XNamespace Ns = "http://crd.gov.pl/wzor/2025/06/25/13775/";
 
-    private const string Namespace = "http://crd.gov.pl/wzor/2025/06/25/13775/";
+    private static readonly VatSummaryField[] VatSummaryFields =
+    [
+        new("P_13_1", "P_14_1", ["23", "22"]),
+        new("P_13_2", "P_14_2", ["8", "7"]),
+        new("P_13_3", "P_14_3", ["5"]),
+        new("P_13_6_1", null, ["0"]),
+        new("P_13_7", null, ["zw"]),
+        new("P_13_8", null, ["np", "np i", "np ii"])
+    ];
+
+    private readonly ILogger<InvoiceXmlGenerator> _logger;
 
     public InvoiceXmlGenerator(ILogger<InvoiceXmlGenerator> logger)
     {
@@ -17,276 +28,128 @@ public class InvoiceXmlGenerator
 
     public string Generate(CreateInvoiceRequest invoice)
     {
-        return GenerateInvoiceXml(invoice);
-    }
-
-    public string GenerateInvoiceXml(CreateInvoiceRequest invoice, string? sessionNip = null)
-    {
         _logger.LogInformation("Generowanie XML faktury: {Number}", invoice.InvoiceNumber);
 
-        if (!string.IsNullOrEmpty(sessionNip) && invoice.Seller.Nip != sessionNip)
-        {
-            _logger.LogWarning(
-                "NIP sprzedawcy ({SellerNip}) różni się od NIP sesji ({SessionNip})",
-                invoice.Seller.Nip, sessionNip);
-        }
+        var root = new XElement(Ns + "Faktura",
+            BuildHeader(),
+            BuildSeller(invoice.Seller),
+            BuildBuyer(invoice.Buyer),
+            BuildInvoiceBody(invoice));
 
-        var now = DateTime.UtcNow;
-        var dateTime = now.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ");
-        var currency = string.IsNullOrWhiteSpace(invoice.Currency) ? "PLN" : invoice.Currency;
-        var totals = CalculateTotals(invoice.Items);
-        var isCorrection = invoice.CorrectionData != null;
-
-        var xml = new StringBuilder();
-        xml.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-        xml.AppendLine($"<Faktura xmlns=\"{Namespace}\">");
-
-        AppendNaglowek(xml, dateTime);
-        AppendPodmiot1(xml, invoice.Seller);
-        AppendPodmiot2(xml, invoice.Buyer);
-        AppendFa(xml, invoice, totals, currency, isCorrection);
-
-        xml.AppendLine("</Faktura>");
-
-        return xml.ToString();
+        return new StringBuilder()
+            .AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+            .AppendLine(root.ToString())
+            .ToString();
     }
 
-    private static void AppendNaglowek(StringBuilder xml, string dateTime)
+    private static XElement BuildHeader() =>
+        new(Ns + "Naglowek",
+            new XElement(Ns + "KodFormularza",
+                new XAttribute("kodSystemowy", "FA (3)"),
+                new XAttribute("wersjaSchemy", "1-0E"),
+                "FA"),
+            Element("WariantFormularza", "3"),
+            Element("DataWytworzeniaFa", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ")),
+            Element("SystemInfo", "KSeF Master v1.0"));
+
+    private static XElement BuildSeller(PartyData seller) =>
+        new(Ns + "Podmiot1",
+            BuildIdentity(seller),
+            BuildAddress(seller));
+
+    private static XElement BuildBuyer(PartyData buyer) =>
+        new(Ns + "Podmiot2",
+            BuildIdentity(buyer),
+            string.IsNullOrWhiteSpace(buyer.AddressLine1) ? null : BuildAddress(buyer),
+            // FA(3) — JST i GV są wymagane w Podmiot2
+            Element("JST", "2"),
+            Element("GV", "2"));
+
+    private static XElement BuildIdentity(PartyData party) =>
+        new(Ns + "DaneIdentyfikacyjne",
+            Element("NIP", party.Nip),
+            Element("Nazwa", party.Name));
+
+    private static XElement BuildAddress(PartyData party) =>
+        new(Ns + "Adres",
+            Element("KodKraju", party.CountryCode),
+            Element("AdresL1", party.AddressLine1),
+            OptionalElement("AdresL2", party.AddressLine2));
+
+    private static XElement BuildInvoiceBody(CreateInvoiceRequest invoice) =>
+        new(Ns + "Fa",
+            Element("KodWaluty", string.IsNullOrWhiteSpace(invoice.Currency) ? "PLN" : invoice.Currency),
+            Element("P_1", invoice.IssueDate),
+            OptionalElement("P_1M", invoice.IssuePlace),
+            Element("P_2", invoice.InvoiceNumber),
+            OptionalElement("P_6", invoice.SaleDate),
+            BuildVatSummary(invoice.Items),
+            Element("P_15", FormatMoney(invoice.Items.Sum(item => CalculateLineNet(item) + CalculateLineVat(item)))),
+            BuildAnnotations(),
+            Element("RodzajFaktury", invoice.CorrectionData is null ? "VAT" : "KOR"),
+            invoice.CorrectionData is null ? null : BuildCorrection(invoice.CorrectionData),
+            invoice.Items.Select(BuildLine),
+            invoice.Payment is null ? null : BuildPayment(invoice.Payment));
+
+    private static IEnumerable<XElement> BuildVatSummary(List<InvoiceItem> items)
     {
-        xml.AppendLine("  <Naglowek>");
-        xml.AppendLine("    <KodFormularza kodSystemowy=\"FA (3)\" wersjaSchemy=\"1-0E\">FA</KodFormularza>");
-        xml.AppendLine("    <WariantFormularza>3</WariantFormularza>");
-        xml.AppendLine($"    <DataWytworzeniaFa>{dateTime}</DataWytworzeniaFa>");
-        xml.AppendLine("    <SystemInfo>KSeF Master v1.0</SystemInfo>");
-        xml.AppendLine("  </Naglowek>");
-    }
-
-    private static void AppendPodmiot1(StringBuilder xml, PartyData seller)
-    {
-        xml.AppendLine("  <Podmiot1>");
-        xml.AppendLine("    <DaneIdentyfikacyjne>");
-        xml.AppendLine($"      <NIP>{seller.Nip}</NIP>");
-        xml.AppendLine($"      <Nazwa>{EscapeXml(seller.Name)}</Nazwa>");
-        xml.AppendLine("    </DaneIdentyfikacyjne>");
-        xml.AppendLine("    <Adres>");
-        xml.AppendLine($"      <KodKraju>{seller.CountryCode}</KodKraju>");
-        xml.AppendLine($"      <AdresL1>{EscapeXml(seller.AddressLine1)}</AdresL1>");
-        if (!string.IsNullOrWhiteSpace(seller.AddressLine2))
-            xml.AppendLine($"      <AdresL2>{EscapeXml(seller.AddressLine2)}</AdresL2>");
-        xml.AppendLine("    </Adres>");
-        xml.AppendLine("  </Podmiot1>");
-    }
-
-    private static void AppendPodmiot2(StringBuilder xml, PartyData buyer)
-    {
-        xml.AppendLine("  <Podmiot2>");
-        xml.AppendLine("    <DaneIdentyfikacyjne>");
-        xml.AppendLine($"      <NIP>{buyer.Nip}</NIP>");
-        xml.AppendLine($"      <Nazwa>{EscapeXml(buyer.Name)}</Nazwa>");
-        xml.AppendLine("    </DaneIdentyfikacyjne>");
-        if (!string.IsNullOrWhiteSpace(buyer.AddressLine1))
+        foreach (var field in VatSummaryFields)
         {
-            xml.AppendLine("    <Adres>");
-            xml.AppendLine($"      <KodKraju>{buyer.CountryCode}</KodKraju>");
-            xml.AppendLine($"      <AdresL1>{EscapeXml(buyer.AddressLine1)}</AdresL1>");
-            if (!string.IsNullOrWhiteSpace(buyer.AddressLine2))
-                xml.AppendLine($"      <AdresL2>{EscapeXml(buyer.AddressLine2)}</AdresL2>");
-            xml.AppendLine("    </Adres>");
-        }
-        // FA(3) — JST i GV są wymagane w Podmiot2
-        xml.AppendLine("    <JST>2</JST>");
-        xml.AppendLine("    <GV>2</GV>");
-        xml.AppendLine("  </Podmiot2>");
-    }
+            var taxedItems = items
+                .Where(item => field.Rates.Contains(item.VatRate.Trim().ToLowerInvariant()))
+                .ToList();
+            if (taxedItems.Count == 0)
+                continue;
 
-    private static void AppendFa(
-        StringBuilder xml,
-        CreateInvoiceRequest invoice,
-        (decimal Net, decimal Vat, decimal Gross) totals,
-        string currency,
-        bool isCorrection)
-    {
-        xml.AppendLine("  <Fa>");
-        xml.AppendLine($"    <KodWaluty>{currency}</KodWaluty>");
-        xml.AppendLine($"    <P_1>{invoice.IssueDate}</P_1>");
-
-        if (!string.IsNullOrWhiteSpace(invoice.IssuePlace))
-            xml.AppendLine($"    <P_1M>{EscapeXml(invoice.IssuePlace)}</P_1M>");
-
-        xml.AppendLine($"    <P_2>{EscapeXml(invoice.InvoiceNumber)}</P_2>");
-
-        if (!string.IsNullOrWhiteSpace(invoice.SaleDate))
-            xml.AppendLine($"    <P_6>{invoice.SaleDate}</P_6>");
-
-        AppendVatTotals(xml, invoice.Items);
-
-        xml.AppendLine($"    <P_15>{FormatDecimal(totals.Gross)}</P_15>");
-
-        AppendAdnotacje(xml);
-
-        xml.AppendLine($"    <RodzajFaktury>{(isCorrection ? "KOR" : "VAT")}</RodzajFaktury>");
-
-        if (isCorrection && invoice.CorrectionData != null)
-            AppendDaneFaKorygowanej(xml, invoice.CorrectionData);
-
-        AppendFaWiersze(xml, invoice.Items);
-
-        if (invoice.Payment != null)
-            AppendPayment(xml, invoice.Payment);
-
-        xml.AppendLine("  </Fa>");
-    }
-
-    private static void AppendVatTotals(StringBuilder xml, List<InvoiceItem> items)
-    {
-        var groups = items.GroupBy(i => NormalizeVatRateKey(i.VatRate)).ToDictionary(g => g.Key, g => g.ToList());
-
-        if (groups.TryGetValue("23", out var g23))
-        {
-            var net = SumNet(g23);
-            var vat = SumVat(g23, 0.23m);
-            xml.AppendLine($"    <P_13_1>{FormatDecimal(net)}</P_13_1>");
-            xml.AppendLine($"    <P_14_1>{FormatDecimal(vat)}</P_14_1>");
-        }
-
-        if (groups.TryGetValue("22", out var g22))
-        {
-            var net = SumNet(g22);
-            var vat = SumVat(g22, 0.22m);
-            xml.AppendLine($"    <P_13_1>{FormatDecimal(net)}</P_13_1>");
-            xml.AppendLine($"    <P_14_1>{FormatDecimal(vat)}</P_14_1>");
-        }
-
-        if (groups.TryGetValue("8", out var g8))
-        {
-            var net = SumNet(g8);
-            var vat = SumVat(g8, 0.08m);
-            xml.AppendLine($"    <P_13_2>{FormatDecimal(net)}</P_13_2>");
-            xml.AppendLine($"    <P_14_2>{FormatDecimal(vat)}</P_14_2>");
-        }
-
-        if (groups.TryGetValue("7", out var g7))
-        {
-            var net = SumNet(g7);
-            var vat = SumVat(g7, 0.07m);
-            xml.AppendLine($"    <P_13_2>{FormatDecimal(net)}</P_13_2>");
-            xml.AppendLine($"    <P_14_2>{FormatDecimal(vat)}</P_14_2>");
-        }
-
-        if (groups.TryGetValue("5", out var g5))
-        {
-            var net = SumNet(g5);
-            var vat = SumVat(g5, 0.05m);
-            xml.AppendLine($"    <P_13_3>{FormatDecimal(net)}</P_13_3>");
-            xml.AppendLine($"    <P_14_3>{FormatDecimal(vat)}</P_14_3>");
-        }
-
-        if (groups.TryGetValue("0", out var g0))
-        {
-            var net = SumNet(g0);
-            xml.AppendLine($"    <P_13_6_1>{FormatDecimal(net)}</P_13_6_1>");
-        }
-
-        if (groups.TryGetValue("zw", out var gZw))
-        {
-            var net = SumNet(gZw);
-            xml.AppendLine($"    <P_13_7>{FormatDecimal(net)}</P_13_7>");
-        }
-
-        if (groups.TryGetValue("np", out var gNp))
-        {
-            var net = SumNet(gNp);
-            xml.AppendLine($"    <P_13_8>{FormatDecimal(net)}</P_13_8>");
+            yield return Element(field.NetElement, FormatMoney(taxedItems.Sum(CalculateLineNet)));
+            if (field.VatElement is not null)
+                yield return Element(field.VatElement, FormatMoney(taxedItems.Sum(CalculateLineVat)));
         }
     }
 
-    private static void AppendAdnotacje(StringBuilder xml)
+    private static XElement BuildAnnotations() =>
+        new(Ns + "Adnotacje",
+            Element("P_16", "2"),
+            Element("P_17", "2"),
+            Element("P_18", "2"),
+            Element("P_18A", "2"),
+            new XElement(Ns + "Zwolnienie", Element("P_19N", "1")),
+            new XElement(Ns + "NoweSrodkiTransportu", Element("P_22N", "1")),
+            Element("P_23", "2"),
+            new XElement(Ns + "PMarzy", Element("P_PMarzyN", "1")));
+
+    private static IEnumerable<XElement?> BuildCorrection(CorrectionData correction)
     {
-        xml.AppendLine("    <Adnotacje>");
-        xml.AppendLine("      <P_16>2</P_16>");
-        xml.AppendLine("      <P_17>2</P_17>");
-        xml.AppendLine("      <P_18>2</P_18>");
-        xml.AppendLine("      <P_18A>2</P_18A>");
-        xml.AppendLine("      <Zwolnienie>");
-        xml.AppendLine("        <P_19N>1</P_19N>");
-        xml.AppendLine("      </Zwolnienie>");
-        xml.AppendLine("      <NoweSrodkiTransportu>");
-        xml.AppendLine("        <P_22N>1</P_22N>");
-        xml.AppendLine("      </NoweSrodkiTransportu>");
-        xml.AppendLine("      <P_23>2</P_23>");
-        xml.AppendLine("      <PMarzy>");
-        xml.AppendLine("        <P_PMarzyN>1</P_PMarzyN>");
-        xml.AppendLine("      </PMarzy>");
-        xml.AppendLine("    </Adnotacje>");
+        yield return OptionalElement("PrzyczynaKorekty", correction.Reason);
+        yield return OptionalElement("TypKorekty", correction.CorrectionType?.ToString(CultureInfo.InvariantCulture));
+
+        var hasKsefNumber = !string.IsNullOrWhiteSpace(correction.OriginalKsefNumber);
+        yield return new XElement(Ns + "DaneFaKorygowanej",
+            Element("DataWystFaKorygowanej", correction.OriginalIssueDate),
+            Element("NrFaKorygowanej", correction.OriginalInvoiceNumber),
+            Element(hasKsefNumber ? "NrKSeF" : "NrKSeFN", "1"),
+            OptionalElement("NrKSeFFaKorygowanej", correction.OriginalKsefNumber));
     }
 
-    private static void AppendDaneFaKorygowanej(StringBuilder xml, CorrectionData correction)
+    private static XElement BuildLine(InvoiceItem item, int index)
     {
-        if (!string.IsNullOrWhiteSpace(correction.Reason))
-            xml.AppendLine($"    <PrzyczynaKorekty>{EscapeXml(correction.Reason)}</PrzyczynaKorekty>");
+        var net = CalculateLineNet(item);
+        var discountAmount = RoundMoney(item.Quantity * item.UnitPriceNet) - net;
 
-        if (correction.CorrectionType.HasValue)
-            xml.AppendLine($"    <TypKorekty>{correction.CorrectionType.Value}</TypKorekty>");
-
-        xml.AppendLine("    <DaneFaKorygowanej>");
-        xml.AppendLine($"      <DataWystFaKorygowanej>{correction.OriginalIssueDate}</DataWystFaKorygowanej>");
-        xml.AppendLine($"      <NrFaKorygowanej>{EscapeXml(correction.OriginalInvoiceNumber)}</NrFaKorygowanej>");
-
-        if (!string.IsNullOrWhiteSpace(correction.OriginalKsefNumber))
-        {
-            xml.AppendLine("      <NrKSeF>1</NrKSeF>");
-            xml.AppendLine($"      <NrKSeFFaKorygowanej>{correction.OriginalKsefNumber}</NrKSeFFaKorygowanej>");
-        }
-        else
-        {
-            xml.AppendLine("      <NrKSeFN>1</NrKSeFN>");
-        }
-
-        xml.AppendLine("    </DaneFaKorygowanej>");
+        return new XElement(Ns + "FaWiersz",
+            Element("NrWierszaFa", (index + 1).ToString(CultureInfo.InvariantCulture)),
+            Element("P_7", item.Name),
+            Element("P_8A", item.Unit),
+            Element("P_8B", item.Quantity.ToString("0.0#####", CultureInfo.InvariantCulture)),
+            Element("P_9A", FormatUnitPrice(item.UnitPriceNet)),
+            discountAmount > 0 ? Element("P_10", FormatMoney(discountAmount)) : null,
+            Element("P_11", FormatMoney(net)),
+            Element("P_12", MapVatRate(item.VatRate)));
     }
 
-    private static void AppendFaWiersze(StringBuilder xml, List<InvoiceItem> items)
+    private static XElement BuildPayment(PaymentData payment)
     {
-        for (var i = 0; i < items.Count; i++)
-        {
-            var item = items[i];
-            var grossLineNet = RoundMoney(item.Quantity * item.UnitPriceNet);
-            var net = CalculateLineNet(item);
-            var discountAmount = grossLineNet - net;
-
-            xml.AppendLine("    <FaWiersz>");
-            xml.AppendLine($"      <NrWierszaFa>{i + 1}</NrWierszaFa>");
-            xml.AppendLine($"      <P_7>{EscapeXml(item.Name)}</P_7>");
-            xml.AppendLine($"      <P_8A>{EscapeXml(item.Unit)}</P_8A>");
-            xml.AppendLine($"      <P_8B>{FormatQuantity(item.Quantity)}</P_8B>");
-            xml.AppendLine($"      <P_9A>{FormatDecimal8(item.UnitPriceNet)}</P_9A>");
-            if (discountAmount > 0)
-                xml.AppendLine($"      <P_10>{FormatDecimal(discountAmount)}</P_10>");
-            xml.AppendLine($"      <P_11>{FormatDecimal(net)}</P_11>");
-            xml.AppendLine($"      <P_12>{MapVatRate(item.VatRate)}</P_12>");
-            xml.AppendLine("    </FaWiersz>");
-        }
-    }
-
-    private static void AppendPayment(StringBuilder xml, PaymentData payment)
-    {
-        xml.AppendLine("    <Platnosc>");
-
-        if (payment.Paid == true)
-        {
-            xml.AppendLine("      <Zaplacono>1</Zaplacono>");
-            if (!string.IsNullOrWhiteSpace(payment.PaidDate))
-                xml.AppendLine($"      <DataZaplaty>{payment.PaidDate}</DataZaplaty>");
-        }
-
-        if (!string.IsNullOrWhiteSpace(payment.DueDate))
-        {
-            xml.AppendLine("      <TerminPlatnosci>");
-            xml.AppendLine($"        <Termin>{payment.DueDate}</Termin>");
-            xml.AppendLine("      </TerminPlatnosci>");
-        }
-
-        var formaPlatnosci = payment.Method?.ToLowerInvariant() switch
+        var method = payment.Method?.ToLowerInvariant() switch
         {
             "gotówka" or "gotowka" or "cash" => "1",
             "karta" or "card" => "2",
@@ -294,47 +157,13 @@ public class InvoiceXmlGenerator
             _ => null
         };
 
-        if (formaPlatnosci != null)
-            xml.AppendLine($"      <FormaPlatnosci>{formaPlatnosci}</FormaPlatnosci>");
-
-        if (!string.IsNullOrWhiteSpace(payment.BankAccount))
-        {
-            xml.AppendLine("      <RachunekBankowy>");
-            xml.AppendLine($"        <NrRB>{payment.BankAccount}</NrRB>");
-            xml.AppendLine("      </RachunekBankowy>");
-        }
-
-        xml.AppendLine("    </Platnosc>");
+        return new XElement(Ns + "Platnosc",
+            payment.Paid == true ? Element("Zaplacono", "1") : null,
+            payment.Paid == true ? OptionalElement("DataZaplaty", payment.PaidDate) : null,
+            OptionalSection("TerminPlatnosci", "Termin", payment.DueDate),
+            OptionalElement("FormaPlatnosci", method),
+            OptionalSection("RachunekBankowy", "NrRB", payment.BankAccount));
     }
-
-    private static (decimal Net, decimal Vat, decimal Gross) CalculateTotals(List<InvoiceItem> items)
-    {
-        var net = 0m;
-        var vat = 0m;
-
-        foreach (var item in items)
-        {
-            var itemNet = CalculateLineNet(item);
-            var itemVat = RoundMoney(itemNet * ParseVatRateDecimal(item.VatRate));
-            net += itemNet;
-            vat += itemVat;
-        }
-
-        return (RoundMoney(net), RoundMoney(vat), RoundMoney(net + vat));
-    }
-
-    private static decimal ParseVatRateDecimal(string vatRate)
-    {
-        if (decimal.TryParse(vatRate, NumberStyles.Any, CultureInfo.InvariantCulture, out var rate))
-            return rate / 100m;
-        return 0m;
-    }
-
-    private static decimal SumNet(List<InvoiceItem> items)
-        => RoundMoney(items.Sum(CalculateLineNet));
-
-    private static decimal SumVat(List<InvoiceItem> items, decimal rate)
-        => RoundMoney(items.Sum(item => RoundMoney(CalculateLineNet(item) * rate)));
 
     private static decimal CalculateLineNet(InvoiceItem item)
     {
@@ -342,59 +171,36 @@ public class InvoiceXmlGenerator
         return RoundMoney(item.Quantity * item.UnitPriceNet * (1m - discount / 100m));
     }
 
-    private static decimal RoundMoney(decimal value)
-        => Math.Round(value, 2, MidpointRounding.AwayFromZero);
-
-    private static string NormalizeVatRateKey(string vatRate)
-        => vatRate.Trim().ToLowerInvariant() switch
-        {
-            "zw" => "zw",
-            "oo" => "oo",
-            "np" or "np i" or "np ii" => "np",
-            _ => vatRate.Trim()
-        };
-
-    private static string MapVatRate(string vatRate) => vatRate.Trim() switch
+    private static decimal CalculateLineVat(InvoiceItem item)
     {
-        "23" => "23",
-        "22" => "22",
-        "8" => "8",
-        "7" => "7",
-        "5" => "5",
-        "4" => "4",
-        "3" => "3",
-        "0" => "0",
-        "zw" => "zw",
-        "oo" => "oo",
-        "np" => "np I",
-        _ => vatRate.Trim()
-    };
+        var isNumericRate = decimal.TryParse(
+            item.VatRate, NumberStyles.Any, CultureInfo.InvariantCulture, out var rate);
 
-    private static string FormatDecimal(decimal value)
-        => value.ToString("F2", CultureInfo.InvariantCulture);
-
-    private static string FormatDecimal8(decimal value)
-    {
-        var s = value.ToString("F8", CultureInfo.InvariantCulture).TrimEnd('0');
-        if (s.EndsWith('.')) s += "00";
-        return s;
+        return isNumericRate ? RoundMoney(CalculateLineNet(item) * rate / 100m) : 0m;
     }
 
-    private static string FormatQuantity(decimal value)
+    private static string MapVatRate(string vatRate) =>
+        vatRate.Trim() is "np" ? "np I" : vatRate.Trim();
+
+    private static decimal RoundMoney(decimal value) =>
+        Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    private static string FormatMoney(decimal value) =>
+        value.ToString("F2", CultureInfo.InvariantCulture);
+
+    private static string FormatUnitPrice(decimal value)
     {
-        var s = value.ToString("F6", CultureInfo.InvariantCulture).TrimEnd('0');
-        if (s.EndsWith('.')) s += "0";
-        return s;
+        var formatted = value.ToString("0.########", CultureInfo.InvariantCulture);
+        return formatted.Contains('.') ? formatted : $"{formatted}.00";
     }
 
-    private static string EscapeXml(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return string.Empty;
-        return value
-            .Replace("&", "&amp;")
-            .Replace("<", "&lt;")
-            .Replace(">", "&gt;")
-            .Replace("\"", "&quot;")
-            .Replace("'", "&apos;");
-    }
+    private static XElement Element(string name, string? value) => new(Ns + name, value ?? string.Empty);
+
+    private static XElement? OptionalElement(string name, string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : Element(name, value);
+
+    private static XElement? OptionalSection(string sectionName, string elementName, string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : new XElement(Ns + sectionName, Element(elementName, value));
+
+    private sealed record VatSummaryField(string NetElement, string? VatElement, string[] Rates);
 }

@@ -10,5 +10,4 @@ public interface IInvoiceRepository
     Task<List<string>> GetExistingKsefNumbersAsync(int companyProfileId);
     Task UpsertManyAsync(List<Invoice> invoices);
     Task DeleteByCompanyProfileIdAsync(int companyProfileId);
-    Task SaveChangesAsync();
 }
