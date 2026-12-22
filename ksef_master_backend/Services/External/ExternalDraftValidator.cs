@@ -1,4 +1,4 @@
-using System.Globalization;
+using KSeF.Backend.Infrastructure;
 using KSeF.Backend.Models.Requests;
 
 namespace KSeF.Backend.Services.External;
@@ -17,11 +17,11 @@ public class ExternalDraftValidator
         ValidateRequiredLength(request.SmartQuoteId, "smartQuoteId", 128, errors);
         ValidateRequiredLength(request.OfferNumber, "offerNumber", 64, errors);
 
-        var issueDateIsValid = TryParseIsoDate(request.IssueDate, out var issueDate);
+        var issueDateIsValid = FieldFormats.TryParseIsoDate(request.IssueDate, out var issueDate);
         if (!issueDateIsValid)
             errors.Add("issueDate jest wymagany w formacie YYYY-MM-DD");
 
-        var dueDateIsValid = TryParseIsoDate(request.DueDate, out var dueDate);
+        var dueDateIsValid = FieldFormats.TryParseIsoDate(request.DueDate, out var dueDate);
         if (!dueDateIsValid)
             errors.Add("dueDate jest wymagany w formacie YYYY-MM-DD");
 
@@ -68,7 +68,7 @@ public class ExternalDraftValidator
 
         if (string.IsNullOrWhiteSpace(party.Nip))
             errors.Add($"{prefix}.nip jest wymagany");
-        else if (party.Nip.Length != 10 || !party.Nip.All(char.IsDigit))
+        else if (!FieldFormats.IsNip(party.Nip))
             errors.Add($"{prefix}.nip musi mieć dokładnie 10 cyfr");
 
         ValidateRequiredLength(party.Address, $"{prefix}.address", 300, errors);
@@ -138,14 +138,6 @@ public class ExternalDraftValidator
         else if (value.Length > maximumLength)
             errors.Add($"{field} może mieć maksymalnie {maximumLength} znaków");
     }
-
-    private static bool TryParseIsoDate(string? value, out DateOnly date) =>
-        DateOnly.TryParseExact(
-            value,
-            "yyyy-MM-dd",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out date);
 
     private static decimal RoundMoney(decimal value) =>
         Math.Round(value, 2, MidpointRounding.AwayFromZero);

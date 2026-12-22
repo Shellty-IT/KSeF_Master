@@ -9,7 +9,7 @@ import { FileText, AlertCircle, Loader2 } from 'lucide-react';
 export default function RegisterView() {
     const navigate = useNavigate();
     const { registerApp, isAppAuthenticated, isLoading } = useAuth();
-    const { status: serverStatus, retryCount, maxRetries } = useServerHealth(true);
+    const { status: serverStatus, retryCount, maxRetries } = useServerHealth();
 
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');

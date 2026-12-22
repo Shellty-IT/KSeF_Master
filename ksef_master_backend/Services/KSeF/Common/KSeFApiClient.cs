@@ -34,6 +34,9 @@ public class KSeFApiClient : IKSeFApiClient
     public Task<HttpResponseMessage> GetPublicAsync(string relativeUrl, CancellationToken cancellationToken) =>
         CreateClient().GetAsync(relativeUrl, cancellationToken);
 
+    public Task<HttpResponseMessage> PostAsync(string relativeUrl, CancellationToken cancellationToken) =>
+        CreateAuthorizedClient().PostAsync(relativeUrl, null, cancellationToken);
+
     public Task<HttpResponseMessage> PostJsonAsync(
         string relativeUrl,
         object body,

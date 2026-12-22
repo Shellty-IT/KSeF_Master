@@ -5,6 +5,7 @@ public class InvoiceSyncResult
 {
     public int NewCount { get; set; }
     public int TotalFetched { get; set; }
+    public bool HasMore { get; set; }
     public DateTime SyncedAt { get; set; }
     public string Direction { get; set; } = string.Empty;
 }

@@ -3,12 +3,10 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
-using KSeF.Backend.Models.Configuration;
-using KSeF.Backend.Models.Data;
+using KSeF.Backend.Infrastructure.KSeF;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses.Auth;
 using KSeF.Backend.Models.Responses.Common;
-using KSeF.Backend.Repositories;
 using KSeF.Backend.Services.Interfaces.KSeF;
 using KSeF.Backend.Services.KSeF.Common;
 using KSeF.Backend.Services.KSeF.Invoice;
@@ -21,84 +19,6 @@ namespace KSeF_Backend.Tests.Services;
 
 public class KSeFInvoiceQueryServiceTests
 {
-    private class FakeInvoiceRepository : IInvoiceRepository
-    {
-        private readonly List<Invoice> _invoices;
-        public FakeInvoiceRepository(List<Invoice> invoices) => _invoices = invoices;
-
-        public Task<List<Invoice>> GetByCompanyProfileIdAsync(int companyProfileId) =>
-            Task.FromResult(_invoices.Where(i => i.CompanyProfileId == companyProfileId).ToList());
-
-        public Task<DateTime?> GetLatestAcquisitionTimestampAsync(int companyProfileId, string direction) =>
-            throw new NotSupportedException();
-
-        public Task<List<string>> GetExistingKsefNumbersAsync(int companyProfileId) =>
-            throw new NotSupportedException();
-
-        public Task UpsertManyAsync(List<Invoice> invoices) => throw new NotSupportedException();
-        public Task DeleteByCompanyProfileIdAsync(int companyProfileId) => throw new NotSupportedException();
-    }
-
-    private static KSeFInvoiceQueryService BuildService(List<Invoice> invoices)
-    {
-        return new KSeFInvoiceQueryService(
-            apiClient: null!,
-            authService: null!,
-            session: null!,
-            invoiceRepository: new FakeInvoiceRepository(invoices),
-            logger: NullLogger<KSeFInvoiceQueryService>.Instance);
-    }
-
-    private static Invoice Make(string direction, DateTime? invoiceDate) => new()
-    {
-        CompanyProfileId = 1,
-        Direction = direction,
-        InvoiceDate = invoiceDate,
-        KsefReferenceNumber = Guid.NewGuid().ToString(),
-    };
-
-    [Fact]
-    public async Task Filters_by_direction_and_date_range()
-    {
-        var now = DateTime.UtcNow;
-        var invoices = new List<Invoice>
-        {
-            Make("received", now.AddDays(-5)),   // in range, correct direction
-            Make("issued", now.AddDays(-5)),     // in range, wrong direction
-            Make("received", now.AddDays(-90)),  // out of range, correct direction
-        };
-        var service = BuildService(invoices);
-
-        var result = await service.GetCachedInvoicesAsync(1, new InvoiceQueryRequest
-        {
-            SubjectType = "Subject2",
-            DateRange = new DateRangeFilter { From = now.AddDays(-30), To = now }
-        });
-
-        result.Should().HaveCount(1);
-        result[0].Direction.Should().Be("received");
-    }
-
-    [Fact]
-    public async Task Subject1_maps_to_issued_direction()
-    {
-        var now = DateTime.UtcNow;
-        var invoices = new List<Invoice>
-        {
-            Make("issued", now),
-            Make("received", now),
-        };
-        var service = BuildService(invoices);
-
-        var result = await service.GetCachedInvoicesAsync(1, new InvoiceQueryRequest
-        {
-            SubjectType = "Subject1",
-            DateRange = new DateRangeFilter { From = now.AddDays(-1), To = now.AddDays(1) }
-        });
-
-        result.Should().ContainSingle().Which.Direction.Should().Be("issued");
-    }
-
     [Fact]
     public async Task Query_reads_all_pages_and_skips_duplicates()
     {
@@ -163,6 +83,26 @@ public class KSeFInvoiceQueryServiceTests
         result.HasMore.Should().BeTrue();
         result.IsTruncated.Should().BeTrue();
         api.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Query_keeps_downloaded_pages_when_ksef_limits_further_requests()
+    {
+        var api = new FakeKSeFApi(Page(hasMore: true, Metadata("A", "2026-01-01")));
+
+        var result = await BuildQueryService(api).QueryInvoicesAsync(Query("Subject2"));
+
+        result.Invoices.Should().ContainSingle();
+        result.IsTruncated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Query_fails_when_ksef_limits_the_first_request()
+    {
+        var query = () => BuildQueryService(new FakeKSeFApi()).QueryInvoicesAsync(Query("Subject2"));
+
+        await query.Should().ThrowAsync<KSeFApiException>()
+            .WithMessage("*Too Many Requests — Spróbuj ponownie po 30 sekundach.");
     }
 
     [Fact]
@@ -232,7 +172,6 @@ public class KSeFInvoiceQueryServiceTests
             apiClient: new KSeFApiClient(api, new FakeEnvironmentService(), session),
             authService: new FakeAuthService(),
             session: session,
-            invoiceRepository: new FakeInvoiceRepository([]),
             logger: NullLogger<KSeFInvoiceQueryService>.Instance);
     }
 
@@ -240,6 +179,10 @@ public class KSeFInvoiceQueryServiceTests
 
     private sealed class FakeKSeFApi(params string[] responses) : HttpMessageHandler, IHttpClientFactory
     {
+        private const string TooManyRequests = """
+            {"status":{"code":429,"description":"Too Many Requests","details":["Spróbuj ponownie po 30 sekundach."]}}
+            """;
+
         private readonly Queue<string> _responses = new(responses);
 
         public List<ApiRequest> Requests { get; } = [];
@@ -256,18 +199,17 @@ public class KSeFInvoiceQueryServiceTests
                 request.Headers.Authorization?.ToString(),
                 JsonDocument.Parse(body).RootElement));
 
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            var isLimited = !_responses.TryDequeue(out var response);
+            return new HttpResponseMessage(isLimited ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK)
             {
-                Content = new StringContent(_responses.Dequeue(), Encoding.UTF8, "application/json")
+                Content = new StringContent(response ?? TooManyRequests, Encoding.UTF8, "application/json")
             };
         }
     }
 
     private sealed class FakeEnvironmentService : IKSeFEnvironmentService
     {
-        public KSeFEnvironmentConfig GetEnvironmentConfig(string environment) => throw new NotSupportedException();
         public string GetApiBaseUrl(string environment) => "https://ksef.test/v2/";
-        public string GetAppUrl(string environment) => throw new NotSupportedException();
         public string GetQrBaseUrl(string environment) => throw new NotSupportedException();
     }
 

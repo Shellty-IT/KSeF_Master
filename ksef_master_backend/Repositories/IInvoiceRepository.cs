@@ -6,7 +6,7 @@ namespace KSeF.Backend.Repositories;
 public interface IInvoiceRepository
 {
     Task<List<Invoice>> GetByCompanyProfileIdAsync(int companyProfileId);
-    Task<DateTime?> GetLatestAcquisitionTimestampAsync(int companyProfileId, string direction);
+    Task<DateTime?> GetLatestPermanentStorageDateAsync(int companyProfileId, string environment, string direction);
     Task<List<string>> GetExistingKsefNumbersAsync(int companyProfileId);
     Task UpsertManyAsync(List<Invoice> invoices);
     Task DeleteByCompanyProfileIdAsync(int companyProfileId);

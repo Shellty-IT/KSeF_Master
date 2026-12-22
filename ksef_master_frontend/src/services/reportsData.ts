@@ -1,6 +1,6 @@
 // src/services/reportsData.ts
 import { round2 } from '../helpers/money';
-import type { Invoice } from './ksefApi';
+import type { Invoice } from '../types/ksef';
 
 export type DocKind = 'issued' | 'received';
 

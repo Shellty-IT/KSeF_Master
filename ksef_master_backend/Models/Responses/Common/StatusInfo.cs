@@ -9,4 +9,12 @@ public class StatusInfo
 
     [JsonPropertyName("description")]
     public string Description { get; set; } = string.Empty;
+
+    [JsonPropertyName("details")]
+    public List<string>? Details { get; set; }
+
+    [JsonIgnore]
+    public string FullDescription => Details is { Count: > 0 }
+        ? $"{Description} — {string.Join("; ", Details)}"
+        : Description;
 }

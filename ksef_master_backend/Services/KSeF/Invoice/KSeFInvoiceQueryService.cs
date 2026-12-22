@@ -1,10 +1,10 @@
 // Services/KSeF/Invoice/KSeFInvoiceQueryService.cs
+using System.Net;
 using System.Text.Json;
 using KSeF.Backend.Infrastructure.KSeF;
 using KSeF.Backend.Models.Constants;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses.Invoice;
-using KSeF.Backend.Repositories;
 using KSeF.Backend.Services.Interfaces.KSeF;
 using KSeF.Backend.Services.KSeF.Session;
 
@@ -21,42 +21,18 @@ public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
     private readonly IKSeFApiClient _apiClient;
     private readonly IKSeFAuthService _authService;
     private readonly KSeFSessionManager _session;
-    private readonly IInvoiceRepository _invoiceRepository;
     private readonly ILogger<KSeFInvoiceQueryService> _logger;
 
     public KSeFInvoiceQueryService(
         IKSeFApiClient apiClient,
         IKSeFAuthService authService,
         KSeFSessionManager session,
-        IInvoiceRepository invoiceRepository,
         ILogger<KSeFInvoiceQueryService> logger)
     {
         _apiClient = apiClient;
         _authService = authService;
         _session = session;
-        _invoiceRepository = invoiceRepository;
         _logger = logger;
-    }
-
-    public async Task<List<Models.Data.Invoice>> GetCachedInvoicesAsync(int companyProfileId)
-    {
-        return await _invoiceRepository.GetByCompanyProfileIdAsync(companyProfileId);
-    }
-
-    public async Task<List<Models.Data.Invoice>> GetCachedInvoicesAsync(int companyProfileId, InvoiceQueryRequest filter)
-    {
-        var invoices = await _invoiceRepository.GetByCompanyProfileIdAsync(companyProfileId);
-
-        var direction = filter.SubjectType == KSeFConstants.SubjectType.Subject2
-            ? KSeFConstants.Direction.Received
-            : KSeFConstants.Direction.Issued;
-        var from = filter.DateRange.From;
-        var to = filter.DateRange.To;
-
-        return invoices
-            .Where(i => i.Direction == direction)
-            .Where(i => !i.InvoiceDate.HasValue || (i.InvoiceDate.Value >= from && i.InvoiceDate.Value <= to))
-            .ToList();
     }
 
     public async Task<InvoiceQueryResponse> QueryInvoicesAsync(
@@ -86,7 +62,17 @@ public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
 
         while (hasMore && pagesProcessed < MaxPages && invoices.Count < maxResults)
         {
-            var page = await FetchPageAsync(request, from, to, pageOffset, pageSize, cancellationToken);
+            InvoiceQueryResponse page;
+            try
+            {
+                page = await FetchPageAsync(request, from, to, pageOffset, pageSize, cancellationToken);
+            }
+            catch (KSeFApiException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests && pagesProcessed > 0)
+            {
+                _logger.LogWarning("Pobieranie przerwane limitem zapytań KSeF: {Error}", ex.Message);
+                break;
+            }
+
             pagesProcessed++;
             hasMore = page.HasMore;
             permanentStorageHwmDate ??= page.PermanentStorageHwmDate;
@@ -165,7 +151,13 @@ public class KSeFInvoiceQueryService : IKSeFInvoiceQueryService
         var body = new Dictionary<string, object>
         {
             ["subjectType"] = request.SubjectType,
-            ["dateRange"] = new { dateType = request.DateRange.DateType, from, to }
+            ["dateRange"] = new
+            {
+                dateType = request.DateRange.DateType,
+                from,
+                to,
+                restrictToPermanentStorageHwmDate = request.DateRange.RestrictToPermanentStorageHwmDate
+            }
         };
 
         if (request.AmountFrom.HasValue || request.AmountTo.HasValue)

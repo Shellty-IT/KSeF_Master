@@ -41,7 +41,7 @@ public class KSeFCryptoService : IKSeFCryptoService
         return (key, iv);
     }
 
-    public byte[] EncryptDataWithAes(byte[] data, byte[] key, byte[] iv)
+    private static byte[] EncryptDataWithAes(byte[] data, byte[] key, byte[] iv)
     {
         using var aes = Aes.Create();
         aes.Key = key;
@@ -53,7 +53,7 @@ public class KSeFCryptoService : IKSeFCryptoService
         return encryptor.TransformFinalBlock(data, 0, data.Length);
     }
 
-    public string EncryptAesKeyWithCertificate(byte[] aesKey, string certificateBase64)
+    public string EncryptAesKey(byte[] aesKey, string certificateBase64)
     {
         var certBytes = Convert.FromBase64String(certificateBase64);
         using var cert = new X509Certificate2(certBytes);
@@ -64,9 +64,6 @@ public class KSeFCryptoService : IKSeFCryptoService
         var encryptedKey = rsa.Encrypt(aesKey, RSAEncryptionPadding.OaepSHA256);
         return Convert.ToBase64String(encryptedKey);
     }
-
-    public string EncryptAesKey(byte[] aesKey, string certificateBase64)
-        => EncryptAesKeyWithCertificate(aesKey, certificateBase64);
 
     public string ComputeSha256Base64(byte[] data)
     {

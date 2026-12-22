@@ -15,28 +15,23 @@ namespace KSeF.Backend.Controllers;
 [Authorize]
 public class KSeFInvoiceController : BaseApiController
 {
-    private readonly IKSeFInvoiceService _invoiceService;
-    private readonly IKSeFInvoiceQueryService _queryService;
     private readonly ICompanyRepository _companyRepository;
     private readonly ILogger<KSeFInvoiceController> _logger;
 
     public KSeFInvoiceController(
-        IKSeFInvoiceService invoiceService,
-        IKSeFInvoiceQueryService queryService,
         ICompanyRepository companyRepository,
         ILogger<KSeFInvoiceController> logger)
     {
-        _invoiceService = invoiceService;
-        _queryService = queryService;
         _companyRepository = companyRepository;
         _logger = logger;
     }
 
     [HttpGet("invoices/cached")]
-    public async Task<IActionResult> GetCachedInvoices(CancellationToken ct)
+    public async Task<IActionResult> GetCachedInvoices(
+        [FromServices] IInvoiceRepository invoiceRepository)
     {
         var company = await GetCompanyAsync();
-        var cached = await _queryService.GetCachedInvoicesAsync(company.Id);
+        var cached = await invoiceRepository.GetByCompanyProfileIdAsync(company.Id);
         _logger.LogInformation("GetCachedInvoices: zwrócono {Count} faktur z bazy", cached.Count);
 
         return Ok(ApiResponse<object>.Ok(new
@@ -48,20 +43,23 @@ public class KSeFInvoiceController : BaseApiController
     }
 
     [HttpPost("invoices/sync")]
-    public async Task<IActionResult> SyncInvoices(CancellationToken ct)
+    public async Task<IActionResult> SyncInvoices(
+        [FromServices] IKSeFInvoiceSyncService syncService,
+        CancellationToken ct)
     {
         var company = await GetCompanyAsync();
         _logger.LogInformation("SyncInvoices: companyProfileId={Id}, NIP={Nip}", company.Id, company.Nip);
 
-        var issued = await _invoiceService.SyncInvoicesAsync(
+        var issued = await syncService.SyncInvoicesAsync(
             company.Id, company.Nip, company.KsefEnvironment, KSeFConstants.Direction.Issued, ct);
-        var received = await _invoiceService.SyncInvoicesAsync(
+        var received = await syncService.SyncInvoicesAsync(
             company.Id, company.Nip, company.KsefEnvironment, KSeFConstants.Direction.Received, ct);
 
         return Ok(ApiResponse<object>.Ok(new
         {
             issued = new { newCount = issued.NewCount, totalFetched = issued.TotalFetched },
             received = new { newCount = received.NewCount, totalFetched = received.TotalFetched },
+            hasMore = issued.HasMore || received.HasMore,
             syncedAt = DateTime.UtcNow
         }));
     }
@@ -69,18 +67,20 @@ public class KSeFInvoiceController : BaseApiController
     [HttpPost("invoices")]
     public async Task<IActionResult> GetInvoices(
         [FromBody] InvoiceQueryRequest request,
+        [FromServices] IKSeFInvoiceQueryService queryService,
         CancellationToken ct)
     {
         var company = await GetCompanyAsync();
         _logger.LogInformation("GetInvoices: querying KSeF for companyProfileId={Id}", company.Id);
 
-        var response = await _queryService.QueryInvoicesAsync(request, ct);
+        var response = await queryService.QueryInvoicesAsync(request, ct);
 
         return Ok(ApiResponse<object>.Ok(response));
     }
 
     [HttpGet("invoices/stats")]
     public async Task<IActionResult> GetInvoiceStats(
+        [FromServices] IKSeFInvoiceStatsService statsService,
         [FromQuery] int months = 3,
         CancellationToken ct = default)
     {
@@ -89,18 +89,19 @@ public class KSeFInvoiceController : BaseApiController
 
         _logger.LogInformation("GetInvoiceStats: months={Months}", months);
 
-        var stats = await _invoiceService.GetInvoiceStatsAsync(months, ct);
+        var stats = await statsService.GetStatsAsync(months, ct);
         return Ok(ApiResponse<object>.Ok(stats));
     }
 
     [HttpPost("invoice/send")]
     public async Task<IActionResult> SendInvoice(
         [FromBody] CreateInvoiceRequest request,
+        [FromServices] IKSeFInvoiceSendService sendService,
         CancellationToken ct)
     {
         _logger.LogInformation("SendInvoice: {Number}", request.InvoiceNumber);
 
-        var result = await _invoiceService.SendInvoiceAsync(request, ct);
+        var result = await sendService.SendInvoiceAsync(request, ct);
 
         if (!result.Success)
             return BadRequest(ApiResponse<object?>.Fail(result.Error ?? "Wysyłka faktury nie powiodła się"));
@@ -108,10 +109,13 @@ public class KSeFInvoiceController : BaseApiController
         return Ok(ApiResponse<object>.Ok(new
         {
             elementReferenceNumber = result.ElementReferenceNumber,
+            ksefNumber = result.KsefNumber,
             processingCode = result.ProcessingCode,
             processingDescription = result.ProcessingDescription,
             invoiceHash = result.InvoiceHash
-        }, "Faktura wysłana pomyślnie do KSeF"));
+        }, result.KsefNumber is null
+            ? "Faktura przyjęta do przetwarzania w KSeF"
+            : "Faktura przyjęta przez KSeF"));
     }
 
     [HttpPost("invoice/pdf")]
@@ -130,14 +134,17 @@ public class KSeFInvoiceController : BaseApiController
     }
 
     [HttpGet("invoice/{ksefNumber}")]
-    public async Task<IActionResult> GetInvoiceDetails(string ksefNumber, CancellationToken ct)
+    public async Task<IActionResult> GetInvoiceDetails(
+        string ksefNumber,
+        [FromServices] IKSeFInvoiceDetailsService detailsService,
+        CancellationToken ct)
     {
         _logger.LogInformation("GetInvoiceDetails: {KsefNumber}", ksefNumber);
 
         if (string.IsNullOrWhiteSpace(ksefNumber))
             return BadRequest(ApiResponse<object?>.Fail("Numer KSeF jest wymagany"));
 
-        var result = await _invoiceService.GetInvoiceDetailsAsync(ksefNumber, ct);
+        var result = await detailsService.GetInvoiceDetailsAsync(ksefNumber, ct);
 
         if (!result.Success)
             return BadRequest(ApiResponse<object?>.Fail(result.Error ?? "Pobieranie szczegółów faktury nie powiodło się"));

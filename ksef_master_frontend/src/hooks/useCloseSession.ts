@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { downloadBlob } from '../helpers/fileUtils';
-import { closeSessionAndGetUpo } from '../services/ksefApi';
+import { closeSessionAndGetUpo } from '../services/ksef/sessionApi';
 
 interface UseCloseSessionResult {
     isClosing: boolean;
@@ -23,7 +23,9 @@ export function useCloseSession(): UseCloseSessionResult {
                 if (result.data?.upoAvailable && result.data?.upoXml) {
                     const blob = new Blob([result.data.upoXml], { type: 'text/xml' });
                     downloadBlob(blob, `UPO_${result.data.sessionReferenceNumber ?? 'sesja'}.xml`);
-                    setCloseInfo('✅ Sesja zamknięta. UPO zbiorcze pobrane i zapisane.');
+                    setCloseInfo(result.data.failedInvoiceCount > 0
+                        ? `⚠️ Sesja zamknięta, UPO pobrane. Liczba faktur odrzuconych przez KSeF: ${result.data.failedInvoiceCount}.`
+                        : '✅ Sesja zamknięta. UPO zbiorcze pobrane i zapisane.');
                 } else {
                     setCloseInfo(`✅ ${result.message ?? 'Sesja zamknięta.'}`);
                 }

@@ -12,10 +12,9 @@ interface UseServerHealthResult {
     status: ServerStatus;
     retryCount: number;
     maxRetries: number;
-    checkHealth: () => Promise<boolean>;
 }
 
-export function useServerHealth(autoCheck: boolean = true): UseServerHealthResult {
+export function useServerHealth(): UseServerHealthResult {
     const [status, setStatus] = useState<ServerStatus>('checking');
     const [retryCount, setRetryCount] = useState(0);
 
@@ -44,8 +43,6 @@ export function useServerHealth(autoCheck: boolean = true): UseServerHealthResul
     }, []);
 
     useEffect(() => {
-        if (!autoCheck) return;
-
         let isMounted = true;
         let timeoutId: ReturnType<typeof setTimeout>;
 
@@ -79,12 +76,11 @@ export function useServerHealth(autoCheck: boolean = true): UseServerHealthResul
                 clearTimeout(timeoutId);
             }
         };
-    }, [autoCheck, checkHealth]);
+    }, [checkHealth]);
 
     return {
         status,
         retryCount,
         maxRetries: MAX_RETRIES,
-        checkHealth,
     };
 }

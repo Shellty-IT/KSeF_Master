@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { STORAGE_KEYS } from '../../../constants/storage';
 import { getClients, type Client } from '../../../services/clientService';
 import { isValidNip, sanitizeNip } from '../../../helpers/nip';
 import BankAccountInput from '../../ui/BankAccountInput';
@@ -12,22 +14,11 @@ export type PartyValue = {
 };
 
 interface Props {
-    label?: string;
     value: PartyValue;
     onChange: (v: PartyValue) => void;
-    placeholderNip?: string;
-    className?: string;
-    required?: boolean;
 }
 
-export default function ContractorSelect({
-    label,
-    value,
-    onChange,
-    placeholderNip = '0000000000',
-    className,
-    required,
-}: Props) {
+export default function ContractorSelect({ value, onChange }: Props) {
     const [showDropdown, setShowDropdown] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [localClients, setLocalClients] = useState<Client[]>([]);
@@ -36,7 +27,7 @@ export default function ContractorSelect({
     useEffect(() => {
         const loadClients = () => setLocalClients(getClients());
         loadClients();
-        const handleStorage = (e: StorageEvent) => { if (e.key === 'appClients') loadClients(); };
+        const handleStorage = (e: StorageEvent) => { if (e.key === STORAGE_KEYS.clients) loadClients(); };
         window.addEventListener('storage', handleStorage);
         const interval = setInterval(loadClients, 2000);
         return () => { window.removeEventListener('storage', handleStorage); clearInterval(interval); };
@@ -76,9 +67,7 @@ export default function ContractorSelect({
     }
 
     return (
-        <div className={`space-y-3 ${className || ''}`} ref={wrapperRef}>
-            {label && <p className="ks-label">{label}{required ? ' *' : ''}</p>}
-
+        <div className="space-y-3" ref={wrapperRef}>
             {localClients.length > 0 && (
                 <div className="relative">
                     <button type="button"
@@ -113,7 +102,7 @@ export default function ContractorSelect({
                                 )}
                             </div>
                             <div className="border-t border-border px-3 py-2">
-                                <a href="/clients" className="text-[12px] text-accent hover:underline">+ Zarządzaj kontrahentami</a>
+                                <Link to="/clients" className="text-[12px] text-accent hover:underline">+ Zarządzaj kontrahentami</Link>
                             </div>
                         </div>
                     )}
@@ -123,7 +112,7 @@ export default function ContractorSelect({
             {localClients.length === 0 && (
                 <p className="text-[12px] text-muted-foreground">
                     Brak zapisanych kontrahentów.{' '}
-                    <a href="/clients" className="text-accent hover:underline">Dodaj pierwszego kontrahenta →</a>
+                    <Link to="/clients" className="text-accent hover:underline">Dodaj pierwszego kontrahenta →</Link>
                 </p>
             )}
 
@@ -141,7 +130,7 @@ export default function ContractorSelect({
                     <input id="cs-nip" type="text" inputMode="numeric" maxLength={10}
                         className={`ks-input font-mono ${nipValue && !nipValid ? 'border-destructive focus:ring-destructive/40' : ''}`}
                         value={nipValue} onChange={(e) => handleFieldChange('nip', e.target.value)}
-                        placeholder={placeholderNip} />
+                        placeholder="0000000000" />
                     {nipValue && !nipValid && <p className="text-[12px] text-destructive">Nieprawidłowy NIP (wymagane 10 cyfr)</p>}
                 </div>
                 <div className="space-y-1.5">

@@ -65,6 +65,7 @@ export interface CreateInvoiceRequest {
         vatRate: string;
     }[];
     currency?: string;
+    vatExemptionReason?: string;
     issuePlace?: string;
     payment?: {
         method: string;

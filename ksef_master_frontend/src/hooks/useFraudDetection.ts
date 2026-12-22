@@ -1,7 +1,7 @@
 // src/hooks/useFraudDetection.ts
 import { useMemo, useState, useCallback } from 'react';
-import type { Invoice } from '../services/ksefApi';
-import type { FraudAnalysisResult, AlertSettings } from '../types/fraud';
+import type { Invoice } from '../types/ksef';
+import type { FraudAnalysisResult } from '../types/fraud';
 import { analyzeInvoices, getAlertSettings, getAlertsSummary } from '../services/fraudDetection';
 
 interface UseFraudDetectionResult {
@@ -12,9 +12,7 @@ interface UseFraudDetectionResult {
         medium: number;
         low: number;
     };
-    settings: AlertSettings;
     refresh: () => void;
-    getResultForInvoice: (invoiceId: string) => FraudAnalysisResult | undefined;
 }
 
 export function useFraudDetection(invoices: Invoice[]): UseFraudDetectionResult {
@@ -38,15 +36,9 @@ export function useFraudDetection(invoices: Invoice[]): UseFraudDetectionResult 
         setRefreshKey(k => k + 1);
     }, []);
 
-    const getResultForInvoice = useCallback((invoiceId: string) => {
-        return results.get(invoiceId);
-    }, [results]);
-
     return {
         results,
         summary,
-        settings,
         refresh,
-        getResultForInvoice,
     };
 }

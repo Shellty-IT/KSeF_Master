@@ -20,4 +20,12 @@ public static class KSeFConstants
         public const string Issued = "issued";
         public const string Received = "received";
     }
+
+    public static class Environments
+    {
+        public const string Test = "Test";
+        public const string Production = "Production";
+
+        public static bool IsSupported(string? environment) => environment is Test or Production;
+    }
 }

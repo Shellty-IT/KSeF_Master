@@ -54,6 +54,7 @@ describe('cached invoice lists', () => {
             nazwaSprzedawcy: 'Sprzedawca',
             dataWystawienia: '2026-01-10',
             kwotaBrutto: 123,
+            waluta: 'PLN',
         });
     });
 

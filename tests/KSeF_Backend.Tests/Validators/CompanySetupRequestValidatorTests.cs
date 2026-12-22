@@ -53,13 +53,13 @@ public class CompanySetupRequestValidatorTests
     }
 
     [Fact]
-    public void Company_name_over_500_chars_fails()
+    public void Company_name_over_300_chars_fails()
     {
         var req = Valid();
-        req.CompanyName = new string('X', 501);
+        req.CompanyName = new string('X', 301);
         var result = _sut.Validate(req);
         result.IsValid.Should().BeFalse();
-        result.Errors.Should().Contain(e => e.ErrorMessage == "Nazwa firmy nie może przekraczać 500 znaków");
+        result.Errors.Should().Contain(e => e.ErrorMessage == "Nazwa firmy nie może przekraczać 300 znaków");
     }
 
     [Theory]

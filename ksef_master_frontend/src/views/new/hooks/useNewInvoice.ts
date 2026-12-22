@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { sanitizeNip } from '../../../helpers/nip';
-import { sendInvoice } from '../../../services/ksefApi';
+import { sendInvoice } from '../../../services/ksef/invoiceApi';
 import { approveDraft } from '../../../services/externalDraftsApi';
 import { useAuth } from '../../../hooks/useAuth';
 import { useInvoiceTotals } from './useInvoiceTotals';
-import { useInvoiceValidation } from './useInvoiceValidation';
+import { validateInvoiceDraft } from '../invoiceValidation';
 import type { InvoiceDraft, InvoiceLineDraft } from '../types';
 import type { PartyValue } from '../../../components/features/clients/ContractorSelect';
 import { DRAFT_KEY, emptyLine } from '../constants';
@@ -34,7 +34,6 @@ export default function useNewInvoice() {
     const { nip: sessionNip, isAuthenticated, ksefEnvironment } = useAuth();
     const [searchParams] = useSearchParams();
     const isImported = searchParams.get('source') === 'imported';
-    const { validate } = useInvoiceValidation();
 
     const [initial] = useState(() => loadInitialState(sessionNip, isImported));
     const [importedDraftId, setImportedDraftId] = useState(initial.importedDraftId);
@@ -42,7 +41,6 @@ export default function useNewInvoice() {
     const [errors, setErrors] = useState<string[]>([]);
     const [info, setInfo] = useState<string | null>(null);
     const [isSending, setIsSending] = useState(false);
-    const [invoiceSent, setInvoiceSent] = useState(false);
 
     const totals = useInvoiceTotals(draft.lines);
 
@@ -128,13 +126,12 @@ export default function useNewInvoice() {
         localStorage.removeItem(DRAFT_KEY);
         sessionStorage.removeItem(STORAGE_KEYS.importedDraftId);
         setImportedDraftId(null);
-        setInvoiceSent(false);
         setDraft(createEmptyDraft(sessionNip));
         setErrors([]);
     }
 
     function handlePrint() {
-        const errs = validate(draft, totals);
+        const errs = validateInvoiceDraft(draft, totals);
         setErrors(errs);
         if (errs.length > 0) return;
         setTimeout(() => window.print(), 100);
@@ -146,7 +143,7 @@ export default function useNewInvoice() {
             return;
         }
 
-        const errs = validate(draft, totals);
+        const errs = validateInvoiceDraft(draft, totals);
         setErrors(errs);
         if (errs.length > 0) return;
 
@@ -175,13 +172,10 @@ export default function useNewInvoice() {
                 setImportedDraftId(null);
             }
 
-            if (refNumber) {
-                setInfo(`✅ Faktura wysłana do KSeF! Numer referencyjny: ${refNumber}`);
-            } else {
-                setInfo('✅ Faktura została przyjęta do przetwarzania w KSeF.');
-            }
-
-            setInvoiceSent(true);
+            const ksefNumber = sendResponse.data?.ksefNumber;
+            setInfo(ksefNumber
+                ? `✅ Faktura przyjęta przez KSeF. Numer KSeF: ${ksefNumber}`
+                : `Faktura wysłana, KSeF jeszcze ją przetwarza. Numer referencyjny: ${refNumber}`);
 
             setTimeout(() => {
                 if (window.confirm('Faktura została wysłana. Czy chcesz wyczyścić formularz?')) {
@@ -205,7 +199,6 @@ export default function useNewInvoice() {
         isSending,
         isAuthenticated,
         isImported,
-        invoiceSent,
         totals,
         updateBuyer,
         updateLine,

@@ -1,18 +1,16 @@
-﻿import { useState, useEffect } from 'react';
+﻿import { useState } from 'react';
+import { useTransientMessage } from '../../../hooks/useTransientMessage';
 import PrimaryButton from '../../../components/ui/PrimaryButton';
 import { getSettings, saveSettings, type AppSettings } from '../../../services/settings';
 import { Save, FileText, QrCode, Server } from 'lucide-react';
 
 export default function TabPrintPdf() {
-    const [settings, setSettings] = useState<AppSettings>(getSettings());
-    const [info, setInfo] = useState<string | null>(null);
-
-    useEffect(() => { setSettings(getSettings()); }, []);
+    const [settings, setSettings] = useState<AppSettings>(getSettings);
+    const [info, showInfo] = useTransientMessage(1800);
 
     function handleSave() {
         saveSettings(settings);
-        setInfo('Ustawienia druku zapisane.');
-        setTimeout(() => setInfo(null), 1800);
+        showInfo('Ustawienia druku zapisane.');
     }
 
     const pr = settings.print;

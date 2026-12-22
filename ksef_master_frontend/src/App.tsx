@@ -30,15 +30,6 @@ function LoadingScreen() {
     );
 }
 
-function InvoiceDetailsPlaceholder() {
-    return (
-        <div style={{ padding: 24, color: 'white', background: '#0e1116', minHeight: '100vh' }}>
-            <h2>Podgląd faktury</h2>
-            <p>Widok szczegółów faktury będzie dostępny wkrótce.</p>
-        </div>
-    );
-}
-
 function ProtectedRoute({ children }: { children: ReactNode }) {
     const { isAppAuthenticated, isLoading } = useAuth();
 
@@ -64,7 +55,6 @@ function AppRoutes() {
             <Route path="/invoices/issued" element={<ProtectedRoute><IssuedInvoices /></ProtectedRoute>} />
             <Route path="/invoices/new" element={<ProtectedRoute><NewInvoice /></ProtectedRoute>} />
             <Route path="/invoices/imported" element={<ProtectedRoute><ImportedDrafts /></ProtectedRoute>} />
-            <Route path="/invoices/:ksefId" element={<ProtectedRoute><InvoiceDetailsPlaceholder /></ProtectedRoute>} />
             <Route path="/clients" element={<ProtectedRoute><ClientsView /></ProtectedRoute>} />
             <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />

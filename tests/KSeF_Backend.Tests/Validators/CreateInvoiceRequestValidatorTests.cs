@@ -40,6 +40,46 @@ public class CreateInvoiceRequestValidatorTests
         _sut.Validate(Valid()).IsValid.Should().BeTrue();
     }
 
+    public static TheoryData<Action<CreateInvoiceRequest>, string> InvoicesRejectedByKsef => new()
+    {
+        { r => r.Items[0].Unit = "", "Jednostka miary jest wymagana" },
+        { r => r.Items[0].Name = new string('a', 513), "Nazwa pozycji może mieć maksymalnie 512 znaków" },
+        { r => r.Buyer!.Name = "Firma\u0092", "Nazwa nabywcy zawiera znaki niedozwolone w KSeF" },
+        { r => r.Items[0].VatRate = "ZW", "Dla stawki ZW wymagana jest podstawa prawna zwolnienia z VAT" },
+        { r => r.Currency = "EUR", "Dla waluty innej niż PLN wymagany jest kurs waluty" },
+        {
+            r => r.Payment = new PaymentData { Paid = true },
+            "Dla faktury opłaconej wymagana jest data zapłaty"
+        },
+        {
+            r => r.Payment = new PaymentData { BankAccount = new string('1', 35) },
+            "Numer rachunku musi mieć od 10 do 34 znaków"
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvoicesRejectedByKsef))]
+    public void Invoice_that_ksef_would_reject_fails(Action<CreateInvoiceRequest> change, string expectedError)
+    {
+        var req = Valid();
+        change(req);
+
+        _sut.Validate(req).Errors.Select(e => e.ErrorMessage).Should().Equal(expectedError);
+    }
+
+    [Fact]
+    public void Exempt_foreign_currency_invoice_with_required_details_passes()
+    {
+        var req = Valid();
+        req.Items[0].VatRate = "zw";
+        req.VatExemptionReason = "art. 113 ust. 1 ustawy o VAT";
+        req.Currency = "EUR";
+        req.ExchangeRate = 4.25m;
+        req.Payment = new PaymentData { BankAccount = "PL11 2222 3333 4444 5555 6666 7777", DueDate = "2025-01-29" };
+
+        _sut.Validate(req).Errors.Should().BeEmpty();
+    }
+
     [Fact]
     public void Missing_invoice_number_fails()
     {

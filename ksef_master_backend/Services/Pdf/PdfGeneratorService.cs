@@ -31,14 +31,11 @@ public class PdfGeneratorService : IPdfGeneratorService
     {
         _logger.LogInformation("Generowanie PDF dla faktury: {Number}", request.InvoiceNumber);
 
-        var environment = request.KsefEnvironment is "Test" or "Production"
-            ? request.KsefEnvironment
-            : throw new ArgumentException("Nieprawidłowe środowisko KSeF", nameof(request));
         var sellerNip = request.Seller?.Nip ?? string.Empty;
         var issueDate = request.IssueDate ?? string.Empty;
         var invoiceHash = request.InvoiceHash ?? string.Empty;
 
-        var verificationUrl = _urlBuilder.BuildVerificationUrl(sellerNip, issueDate, invoiceHash, environment);
+        var verificationUrl = _urlBuilder.BuildVerificationUrl(sellerNip, issueDate, invoiceHash, request.KsefEnvironment);
         var qrCodeBytes = _qrGenerator.Generate(verificationUrl);
 
         var document = _composer.Compose(request, qrCodeBytes, verificationUrl);

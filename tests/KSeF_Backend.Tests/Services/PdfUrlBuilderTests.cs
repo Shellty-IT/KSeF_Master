@@ -1,5 +1,4 @@
 using FluentAssertions;
-using KSeF.Backend.Models.Configuration;
 using KSeF.Backend.Services.Interfaces.KSeF;
 using KSeF.Backend.Services.Pdf;
 using Xunit;
@@ -18,7 +17,7 @@ public class PdfUrlBuilderTests
         var result = _builder.BuildVerificationUrl(
             "5260001228", "2026-07-13", hash, "Production");
 
-        result.Should().StartWith("https://qr.ksef.example/client-app/invoice/5260001228/13-07-2026/");
+        result.Should().StartWith("https://qr.ksef.example/invoice/5260001228/13-07-2026/");
         result.Should().NotContain("=");
     }
 
@@ -33,9 +32,7 @@ public class PdfUrlBuilderTests
 
     private sealed class TestEnvironmentService : IKSeFEnvironmentService
     {
-        public KSeFEnvironmentConfig GetEnvironmentConfig(string environment) => throw new NotSupportedException();
         public string GetApiBaseUrl(string environment) => throw new NotSupportedException();
-        public string GetAppUrl(string environment) => throw new NotSupportedException();
         public string GetQrBaseUrl(string environment) => environment switch
         {
             "Production" => "https://qr.ksef.example/",

@@ -10,7 +10,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 export default function LoginView() {
     const navigate = useNavigate();
     const { loginApp, isAppAuthenticated, isLoading } = useAuth();
-    const { status: serverStatus, retryCount, maxRetries } = useServerHealth(true);
+    const { status: serverStatus, retryCount, maxRetries } = useServerHealth();
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');

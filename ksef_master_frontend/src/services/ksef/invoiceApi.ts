@@ -54,8 +54,9 @@ export interface SendInvoiceResponse {
     message?: string;
     data?: {
         elementReferenceNumber: string;
-        processingCode: number;
-        processingDescription: string;
+        ksefNumber?: string;
+        processingCode?: number;
+        processingDescription?: string;
         invoiceHash?: string;
     };
 }
@@ -66,6 +67,7 @@ export interface SyncInvoicesResponse {
     data?: {
         issued: { newCount: number; totalFetched: number };
         received: { newCount: number; totalFetched: number };
+        hasMore: boolean;
         syncedAt: string;
     };
 }
@@ -109,7 +111,7 @@ export function getInvoices(request: InvoiceQueryRequest): Promise<InvoiceQueryR
     return unwrapResponse(ksefHttpClient.post<InvoiceQueryResponse>('/invoices', request));
 }
 
-export function getCachedInvoices(): Promise<CachedInvoicesResponse> {
+function getCachedInvoices(): Promise<CachedInvoicesResponse> {
     return unwrapResponse(ksefHttpClient.get<CachedInvoicesResponse>('/invoices/cached'));
 }
 
@@ -132,6 +134,7 @@ export function toInvoice(cached: CachedInvoice): Invoice {
         nazwaKontrahenta: contractor.name || '',
         nipKontrahenta: contractor.nip || '',
         kwotaBrutto: cached.grossAmount || 0,
+        waluta: cached.currency || undefined,
         dataWystawienia: cached.invoiceDate?.split('T')[0] || '',
         status: 'accepted',
         kwotaNetto: cached.netAmount || undefined,

@@ -2,6 +2,8 @@
 
 public class CompanyProfile
 {
+    public const int CompanyNameMaxLength = 300;
+
     public int Id { get; set; }
     public int UserId { get; set; }
     public string CompanyName { get; set; } = string.Empty;

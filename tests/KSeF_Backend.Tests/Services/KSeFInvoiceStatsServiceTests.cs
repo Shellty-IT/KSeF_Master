@@ -60,13 +60,5 @@ public class KSeFInvoiceStatsServiceTests
                 PagesProcessed = 1
             });
         }
-
-        public Task<List<KSeF.Backend.Models.Data.Invoice>> GetCachedInvoicesAsync(int companyProfileId) =>
-            Task.FromResult(new List<KSeF.Backend.Models.Data.Invoice>());
-
-        public Task<List<KSeF.Backend.Models.Data.Invoice>> GetCachedInvoicesAsync(
-            int companyProfileId,
-            InvoiceQueryRequest filter) =>
-            Task.FromResult(new List<KSeF.Backend.Models.Data.Invoice>());
     }
 }

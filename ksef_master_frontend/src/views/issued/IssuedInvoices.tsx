@@ -6,7 +6,7 @@ import InvoiceListToolbar from '../../components/features/invoices/InvoiceListTo
 import InvoicePagination from '../../components/features/invoices/InvoicePagination';
 import InvoicesTable from '../../components/features/invoices/InvoicesTable';
 import SyncErrorAlert from '../../components/features/invoices/SyncErrorAlert';
-import { listIssued } from '../../services/ksefApi';
+import { listIssued } from '../../services/ksef/invoiceApi';
 import type { Invoice } from '../../types/ksef';
 import type { SentInvoiceRecord } from '../../types/invoice';
 import { useInvoiceFilters } from '../../hooks/useInvoiceFilters';
@@ -14,8 +14,7 @@ import { usePagination } from '../../hooks/usePagination';
 import { useSyncInvoices } from '../../hooks/useSyncInvoices';
 import { useInvoicePdfDownload } from '../../hooks/useInvoicePdfDownload';
 import { useAuth } from '../../hooks/useAuth';
-import SideNav from '../../components/layout/SideNav';
-import TopBar from '../../components/layout/TopBar';
+import PageLayout from '../../components/layout/PageLayout';
 import { loadSentInvoices } from '../../utils/sentInvoicesStorage';
 
 export default function IssuedInvoices() {
@@ -76,52 +75,44 @@ export default function IssuedInvoices() {
     }
 
     return (
-        <div className="flex h-screen overflow-hidden bg-background">
-            <SideNav />
-            <main className="flex flex-1 flex-col overflow-hidden">
-                <TopBar />
-                <div className="flex-1 overflow-y-auto">
-                    <div className="mx-auto max-w-7xl space-y-4 p-8">
-                        <header>
-                            <h1 className="text-2xl font-bold tracking-tight text-foreground">Faktury wystawione</h1>
-                            <p className="mt-1 text-sm text-muted-foreground">Lista dokumentów wystawionych w KSeF</p>
-                        </header>
+        <PageLayout contentClassName="max-w-7xl space-y-4 p-8">
+            <header>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">Faktury wystawione</h1>
+                <p className="mt-1 text-sm text-muted-foreground">Lista dokumentów wystawionych w KSeF</p>
+            </header>
 
-                        <KsefStatusAlerts needsCompanySetup={needsCompanySetup} isKsefConnected={isKsefConnected} />
+            <KsefStatusAlerts needsCompanySetup={needsCompanySetup} isKsefConnected={isKsefConnected} />
 
-                        <SyncErrorAlert message={syncError} />
+            <SyncErrorAlert message={syncError} />
 
-                        <InvoiceListToolbar
-                            selectedCount={selectedCount}
-                            total={total}
-                            isRefreshing={isFetching && !isLoading}
-                            pageSize={pageSize}
-                            onPageSizeChange={changePageSize}
-                            isKsefConnected={isKsefConnected}
-                            isSyncing={isSyncing}
-                            onSync={sync}
-                        />
+            <InvoiceListToolbar
+                selectedCount={selectedCount}
+                total={total}
+                isRefreshing={isFetching && !isLoading}
+                pageSize={pageSize}
+                onPageSizeChange={changePageSize}
+                isKsefConnected={isKsefConnected}
+                isSyncing={isSyncing}
+                onSync={sync}
+            />
 
-                        <InvoiceFilters filters={filters} onChange={setFilters} onReset={resetFilters} />
+            <InvoiceFilters filters={filters} onChange={setFilters} onReset={resetFilters} />
 
-                        <InvoicesTable
-                            invoices={pageItems}
-                            contractorNipLabel="NIP nabywcy"
-                            isLoading={isLoading}
-                            hasError={error !== null}
-                            isKsefConnected={isKsefConnected}
-                            selection={selection}
-                            onToggleSelection={toggleSelection}
-                            onToggleSelectAll={toggleSelectAll}
-                            downloadingInvoiceId={downloadingPdf}
-                            canDownloadPdf={canDownloadPdf}
-                            onDownloadPdf={handleDownloadPdf}
-                        />
+            <InvoicesTable
+                invoices={pageItems}
+                contractorNipLabel="NIP nabywcy"
+                isLoading={isLoading}
+                hasError={error !== null}
+                isKsefConnected={isKsefConnected}
+                selection={selection}
+                onToggleSelection={toggleSelection}
+                onToggleSelectAll={toggleSelectAll}
+                downloadingInvoiceId={downloadingPdf}
+                canDownloadPdf={canDownloadPdf}
+                onDownloadPdf={handleDownloadPdf}
+            />
 
-                        <InvoicePagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
-                    </div>
-                </div>
-            </main>
-        </div>
+            <InvoicePagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        </PageLayout>
     );
 }

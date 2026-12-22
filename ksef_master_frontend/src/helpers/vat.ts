@@ -3,6 +3,10 @@ import { round2 } from './money';
 
 export type VatRate = 0 | 5 | 8 | 23 | 'ZW' | 'NP';
 
+export function formatVatRate(rate: VatRate): string {
+    return typeof rate === 'number' ? `${rate}%` : rate;
+}
+
 export interface CalcInput {
     qty: number;
     priceNet: number;

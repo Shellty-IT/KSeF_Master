@@ -1,45 +1,34 @@
-// src/services/ksef/pdfApi.ts
-import { API_BASE_URL } from '../../constants/api';
+import { AxiosError } from 'axios';
+import { ksefHttpClientLong } from '../apiClient';
 import { downloadBlob } from '../../helpers/fileUtils';
-import { tokenStorage } from '../tokenStorage';
 import type { GeneratePdfRequest } from '../../types/invoice';
 
-export type { GeneratePdfRequest };
+const DEFAULT_FILE_NAME = 'faktura.pdf';
 
 export async function downloadInvoicePdf(request: GeneratePdfRequest): Promise<void> {
-    const token = tokenStorage.get();
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-
-    if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    const response = await fetch(`${API_BASE_URL}/api/ksef/invoice/pdf`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(request),
-    });
-
-    if (!response.ok) {
-        if (response.status === 401) {
-            tokenStorage.clear();
-            window.location.hash = '#/login';
-            throw new Error('Sesja wygasła. Zaloguj się ponownie.');
+    try {
+        const response = await ksefHttpClientLong.post<Blob>('/invoice/pdf', request, { responseType: 'blob' });
+        downloadBlob(response.data, readFileName(response.headers['content-disposition']));
+    } catch (error) {
+        if (error instanceof AxiosError && error.response) {
+            throw new Error(await readErrorMessage(error.response.status, error.response.data));
         }
-        const error = await response.json().catch(() => ({ error: 'Błąd pobierania PDF' }));
-        throw new Error(error.error || 'Nie udało się wygenerować PDF');
+        throw error;
     }
+}
 
-    const blob = await response.blob();
+function readFileName(contentDisposition: string | undefined): string {
+    const match = contentDisposition?.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+    return match?.[1]?.replace(/['"]/g, '') || DEFAULT_FILE_NAME;
+}
 
-    const contentDisposition = response.headers.get('Content-Disposition');
-    let fileName = 'faktura.pdf';
-    if (contentDisposition) {
-        const match = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
-        if (match && match[1]) {
-            fileName = match[1].replace(/['"]/g, '');
-        }
+async function readErrorMessage(status: number, body: Blob): Promise<string> {
+    if (status === 401) return 'Sesja wygasła. Zaloguj się ponownie.';
+
+    try {
+        const { error } = JSON.parse(await body.text());
+        return error || 'Nie udało się wygenerować PDF';
+    } catch {
+        return 'Błąd pobierania PDF';
     }
-
-    downloadBlob(blob, fileName);
 }

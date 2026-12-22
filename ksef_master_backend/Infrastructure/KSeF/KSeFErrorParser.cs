@@ -5,43 +5,42 @@ namespace KSeF.Backend.Infrastructure.KSeF;
 
 public static class KSeFErrorParser
 {
+    private const string UnknownError = "Nieznany błąd KSeF";
+
     public static string Parse(string responseBody)
     {
-        return ExtractError(responseBody, "Nieznany błąd KSeF");
-    }
-
-    public static string ExtractError(string responseBody, string fallback)
-    {
         if (string.IsNullOrWhiteSpace(responseBody))
-            return fallback;
+            return UnknownError;
 
         try
         {
             var node = JsonNode.Parse(responseBody);
-            if (node == null) return fallback;
+            if (node == null) return UnknownError;
 
-            var exceptionDetails = node["exception"]?["exceptionDetailList"];
-            if (exceptionDetails is JsonArray arr && arr.Count > 0)
-            {
-                var first = arr[0];
-                var desc = first?["exceptionDescription"]?.GetValue<string>();
-                var details = first?["details"] as JsonArray;
-                var detailStr = details?.Count > 0
-                    ? " — " + string.Join("; ", details.Select(d => d?.GetValue<string>() ?? ""))
-                    : "";
-                if (!string.IsNullOrEmpty(desc))
-                    return desc + detailStr;
-            }
-
-            var msg = node["message"]?.GetValue<string>()
+            var msg = Describe((node["exception"]?["exceptionDetailList"] as JsonArray)?.FirstOrDefault())
+                ?? Describe((node["errors"] as JsonArray)?.FirstOrDefault())
+                ?? Describe(node["status"] as JsonObject)
+                ?? node["detail"]?.GetValue<string>()
+                ?? node["message"]?.GetValue<string>()
                 ?? node["error"]?.GetValue<string>()
                 ?? node["description"]?.GetValue<string>();
 
-            return !string.IsNullOrEmpty(msg) ? msg : fallback;
+            return !string.IsNullOrEmpty(msg) ? msg : UnknownError;
         }
         catch
         {
             return responseBody.Length > 300 ? responseBody[..300] : responseBody;
         }
+    }
+
+    private static string? Describe(JsonNode? error)
+    {
+        var description = (error?["exceptionDescription"] ?? error?["description"])?.GetValue<string>();
+        if (string.IsNullOrEmpty(description))
+            return null;
+
+        return error?["details"] is JsonArray { Count: > 0 } details
+            ? $"{description} — {string.Join("; ", details.Select(detail => detail?.GetValue<string>()))}"
+            : description;
     }
 }

@@ -5,17 +5,22 @@ import { formatPLN } from '../../../helpers/money';
 import { calcLine } from '../../../helpers/vat';
 import type { Totals } from '../../../helpers/vat';
 import type { InvoiceLineDraft } from '../types';
+import { hasExemptLine } from '../invoiceValidation';
 import { X, Plus } from 'lucide-react';
 
 interface Props {
     lines: InvoiceLineDraft[];
     totals: Totals;
+    vatExemptionReason: string;
+    onVatExemptionReasonChange: (value: string) => void;
     onUpdateLine: (index: number, patch: Partial<InvoiceLineDraft>) => void;
     onAddLine: () => void;
     onRemoveLine: (index: number) => void;
 }
 
-export default function InvoiceLinesTable({ lines, totals, onUpdateLine, onAddLine, onRemoveLine }: Props) {
+export default function InvoiceLinesTable({
+    lines, totals, vatExemptionReason, onVatExemptionReasonChange, onUpdateLine, onAddLine, onRemoveLine,
+}: Props) {
     return (
         <div className="ks-card overflow-hidden">
             <div className="border-b border-border px-5 py-3">
@@ -91,6 +96,16 @@ export default function InvoiceLinesTable({ lines, totals, onUpdateLine, onAddLi
                     </tbody>
                 </table>
             </div>
+
+            {hasExemptLine(lines) && (
+                <div className="space-y-1.5 border-t border-border px-5 py-3">
+                    <label className="ks-label" htmlFor="vat-exemption">Podstawa prawna zwolnienia z VAT</label>
+                    <input id="vat-exemption" type="text" className="ks-input" maxLength={256} required
+                        value={vatExemptionReason}
+                        onChange={e => onVatExemptionReasonChange(e.target.value)}
+                        placeholder="np. art. 113 ust. 1 ustawy o VAT" />
+                </div>
+            )}
 
             <div className="flex items-center justify-between border-t border-border px-5 py-3">
                 <button className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-sm transition hover:bg-secondary"

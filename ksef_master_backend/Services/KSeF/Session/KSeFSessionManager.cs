@@ -114,6 +114,15 @@ public class KSeFSessionManager
         }
     }
 
+    public string? LastSessionReference
+    {
+        get
+        {
+            var state = GetCurrentState();
+            lock (state.SyncRoot) { return state.OnlineSessionReference ?? state.ClosedSessionReference; }
+        }
+    }
+
     public DateTime? SessionValidUntil
     {
         get
@@ -213,8 +222,6 @@ public class KSeFSessionManager
         }
     }
 
-    public string? OnlineSessionReference => SessionReferenceNumber;
-
     public void SetOnlineSession(string referenceNumber, DateTime validUntil, byte[] aesKey, byte[] iv)
     {
         var state = GetCurrentState();
@@ -228,6 +235,17 @@ public class KSeFSessionManager
             _logger.LogInformation(
                 "Online session set for user {UserId}: {ReferenceNumber}, valid until {Expiry}",
                 GetCurrentUserId(), referenceNumber, validUntil);
+        }
+    }
+
+    public void MarkOnlineSessionClosed()
+    {
+        var state = GetCurrentState();
+        lock (state.SyncRoot)
+        {
+            var reference = LastSessionReference;
+            ClearOnlineSessionCore(state);
+            state.ClosedSessionReference = reference;
         }
     }
 
@@ -312,6 +330,7 @@ public class KSeFSessionManager
     private static void ClearOnlineSessionCore(SessionState state)
     {
         state.OnlineSessionReference = null;
+        state.ClosedSessionReference = null;
         state.OnlineSessionExpiry = null;
         if (state.AesKey is not null) CryptographicOperations.ZeroMemory(state.AesKey);
         if (state.Iv is not null) CryptographicOperations.ZeroMemory(state.Iv);
@@ -341,6 +360,7 @@ public class KSeFSessionManager
         public string? RefreshToken { get; set; }
         public DateTime? RefreshTokenExpiry { get; set; }
         public string? OnlineSessionReference { get; set; }
+        public string? ClosedSessionReference { get; set; }
         public DateTime? OnlineSessionExpiry { get; set; }
         public byte[]? AesKey { get; set; }
         public byte[]? Iv { get; set; }

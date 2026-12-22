@@ -12,8 +12,55 @@ interface UseInvoiceFiltersResult {
     selection: SelectionState;
     toggleSelection: (id: string) => void;
     toggleSelectAll: () => void;
-    clearSelection: () => void;
     selectedCount: number;
+}
+
+export function matchesInvoiceFilters(invoice: Invoice, filters: InvoiceFilters): boolean {
+    if (filters.dateFrom && invoice.dataWystawienia < filters.dateFrom) {
+        return false;
+    }
+    if (filters.dateTo && invoice.dataWystawienia > filters.dateTo) {
+        return false;
+    }
+
+    if (filters.amountFrom) {
+        const minAmount = parseFloat(filters.amountFrom);
+        if (!isNaN(minAmount) && invoice.kwotaBrutto < minAmount) {
+            return false;
+        }
+    }
+    if (filters.amountTo) {
+        const maxAmount = parseFloat(filters.amountTo);
+        if (!isNaN(maxAmount) && invoice.kwotaBrutto > maxAmount) {
+            return false;
+        }
+    }
+
+    if (filters.contractorNip && !invoice.nipKontrahenta.includes(filters.contractorNip)) {
+        return false;
+    }
+
+    if (filters.contractorName) {
+        const searchName = filters.contractorName.toLowerCase();
+        const contractorName = (invoice.nazwaKontrahenta || '').toLowerCase();
+        if (!contractorName.includes(searchName)) {
+            return false;
+        }
+    }
+
+    if (filters.invoiceNumber) {
+        const searchNumber = filters.invoiceNumber.toLowerCase();
+        const invoiceNumber = (invoice.numerFaktury || '').toLowerCase();
+        if (!invoiceNumber.includes(searchNumber)) {
+            return false;
+        }
+    }
+
+    if (filters.currency && (invoice.waluta ?? 'PLN') !== filters.currency) {
+        return false;
+    }
+
+    return true;
 }
 
 export function useInvoiceFilters(invoices: Invoice[]): UseInvoiceFiltersResult {
@@ -25,49 +72,7 @@ export function useInvoiceFilters(invoices: Invoice[]): UseInvoiceFiltersResult 
     }, []);
 
     const filteredInvoices = useMemo(() => {
-        return invoices.filter((invoice) => {
-            if (filters.dateFrom && invoice.dataWystawienia < filters.dateFrom) {
-                return false;
-            }
-            if (filters.dateTo && invoice.dataWystawienia > filters.dateTo) {
-                return false;
-            }
-
-            if (filters.amountFrom) {
-                const minAmount = parseFloat(filters.amountFrom);
-                if (!isNaN(minAmount) && invoice.kwotaBrutto < minAmount) {
-                    return false;
-                }
-            }
-            if (filters.amountTo) {
-                const maxAmount = parseFloat(filters.amountTo);
-                if (!isNaN(maxAmount) && invoice.kwotaBrutto > maxAmount) {
-                    return false;
-                }
-            }
-
-            if (filters.contractorNip && !invoice.nipKontrahenta.includes(filters.contractorNip)) {
-                return false;
-            }
-
-            if (filters.contractorName) {
-                const searchName = filters.contractorName.toLowerCase();
-                const contractorName = (invoice.nazwaKontrahenta || '').toLowerCase();
-                if (!contractorName.includes(searchName)) {
-                    return false;
-                }
-            }
-
-            if (filters.invoiceNumber) {
-                const searchNumber = filters.invoiceNumber.toLowerCase();
-                const invoiceNumber = (invoice.numerFaktury || '').toLowerCase();
-                if (!invoiceNumber.includes(searchNumber)) {
-                    return false;
-                }
-            }
-
-            return true;
-        });
+        return invoices.filter((invoice) => matchesInvoiceFilters(invoice, filters));
     }, [invoices, filters]);
 
     const toggleSelection = useCallback((id: string) => {
@@ -95,10 +100,6 @@ export function useInvoiceFilters(invoices: Invoice[]): UseInvoiceFiltersResult 
         });
     }, [filteredInvoices]);
 
-    const clearSelection = useCallback(() => {
-        setSelectedIds(new Set());
-    }, []);
-
     const isAllSelected = useMemo(() => {
         if (filteredInvoices.length === 0) return false;
         return filteredInvoices.every((inv) => selectedIds.has(inv.numerKsef));
@@ -117,7 +118,6 @@ export function useInvoiceFilters(invoices: Invoice[]): UseInvoiceFiltersResult 
         selection,
         toggleSelection,
         toggleSelectAll,
-        clearSelection,
         selectedCount: selectedIds.size,
     };
 }

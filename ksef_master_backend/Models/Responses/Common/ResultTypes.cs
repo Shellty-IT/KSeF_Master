@@ -17,11 +17,22 @@ public class SessionResult
     public DateTime? ValidUntil { get; set; }
 }
 
+public class SessionUpoResult
+{
+    public bool Success { get; set; }
+    public string? Error { get; set; }
+    public string? SessionReferenceNumber { get; set; }
+    public string? UpoReferenceNumber { get; set; }
+    public string? UpoXml { get; set; }
+    public int FailedInvoiceCount { get; set; }
+}
+
 public class SendInvoiceResult
 {
     public bool Success { get; set; }
     public string? Error { get; set; }
     public string? ElementReferenceNumber { get; set; }
+    public string? KsefNumber { get; set; }
     public string? ProcessingDescription { get; set; }
     public int? ProcessingCode { get; set; }
     public string? InvoiceHash { get; set; }

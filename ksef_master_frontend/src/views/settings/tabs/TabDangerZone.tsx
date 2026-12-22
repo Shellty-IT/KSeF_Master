@@ -1,42 +1,30 @@
-﻿import { useState, type ChangeEvent } from 'react';
+﻿import type { ChangeEvent } from 'react';
 import { Download, Upload, Trash2, AlertTriangle, Info } from 'lucide-react';
+import { downloadBlob } from '../../../helpers/fileUtils';
+import { useTransientMessage } from '../../../hooks/useTransientMessage';
+import { createLocalBackup, restoreLocalBackup } from '../../../services/localBackup';
 
 export default function TabDangerZone() {
-    const [info, setInfo] = useState<string | null>(null);
-
-    function showInfo(msg: string) { setInfo(msg); setTimeout(() => setInfo(null), 2500); }
+    const [info, showInfo] = useTransientMessage(2500);
 
     function exportBackup() {
-        const snapshot: Record<string, string | null> = {};
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (!key) continue;
-            snapshot[key] = localStorage.getItem(key);
-        }
-        const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `ksef-master-backup-${new Date().toISOString().slice(0, 10)}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
+        const blob = new Blob([createLocalBackup()], { type: 'application/json' });
+        downloadBlob(blob, `ksef-master-backup-${new Date().toISOString().slice(0, 10)}.json`);
     }
 
-    function importBackup(e: ChangeEvent<HTMLInputElement>) {
-        const file = e.target.files?.[0];
+    async function importBackup(e: ChangeEvent<HTMLInputElement>) {
+        const input = e.target;
+        const file = input.files?.[0];
         if (!file) return;
-        file.text().then((txt) => {
-            let parsed: unknown;
-            try { parsed = JSON.parse(txt); } catch { alert('Nieprawidłowy plik backupu.'); e.target.value = ''; return; }
-            if (typeof parsed !== 'object' || parsed === null) { alert('Nieprawidłowy plik backupu.'); e.target.value = ''; return; }
-            const obj = parsed as Record<string, unknown>;
-            for (const [k, v] of Object.entries(obj)) {
-                if (typeof v === 'string') localStorage.setItem(k, v);
-                else if (v === null) localStorage.removeItem(k);
-            }
+
+        try {
+            restoreLocalBackup(await file.text());
             showInfo('Zaimportowano kopię ustawień. Odśwież stronę, aby zastosować zmiany.');
-        });
-        e.target.value = '';
+        } catch {
+            alert('Nieprawidłowy plik backupu.');
+        } finally {
+            input.value = '';
+        }
     }
 
     function clearAll() {

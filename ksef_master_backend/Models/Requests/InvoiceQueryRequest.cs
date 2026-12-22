@@ -48,4 +48,7 @@ public class DateRangeFilter
 
     [JsonPropertyName("to")]
     public DateTime To { get; set; } = DateTime.UtcNow;
+
+    [JsonPropertyName("restrictToPermanentStorageHwmDate")]
+    public bool? RestrictToPermanentStorageHwmDate { get; set; }
 }

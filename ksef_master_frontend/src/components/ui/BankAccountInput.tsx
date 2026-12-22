@@ -6,7 +6,6 @@ interface Props {
     placeholder?: string;
     required?: boolean;
     label?: string;
-    showLabel?: boolean;
 }
 
 function formatIBAN(raw: string): string {
@@ -60,7 +59,6 @@ export default function BankAccountInput({
     placeholder,
     required,
     label,
-    showLabel = true,
 }: Props) {
     const [displayValue, setDisplayValue] = useState('');
     const [isFocused, setIsFocused] = useState(false);
@@ -91,7 +89,7 @@ export default function BankAccountInput({
 
     return (
         <div className="space-y-1.5">
-            {showLabel && label && (
+            {label && (
                 <label className="ks-label">{label}{required && ' *'}</label>
             )}
             <div className="relative">

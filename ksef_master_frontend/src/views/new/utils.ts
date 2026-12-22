@@ -1,6 +1,5 @@
 // src/views/new/utils.ts
-import { sanitizeNip } from '../../helpers/nip';
-import { getSeller, SELLER_KEY } from '../../services/settings';
+import { getSeller, getSettings, SELLER_KEY } from '../../services/settings';
 import type { Party, InvoiceDraft, ImportedInvoiceData, VatRate } from './types';
 import { DRAFT_KEY, emptyParty, emptyLine } from './constants';
 import { STORAGE_KEYS } from '../../constants/storage';
@@ -23,30 +22,7 @@ export function suggestNumber(): string {
 }
 
 export function loadSellerFromStorage(sessionNip?: string | null): Party {
-    try {
-        const sellerProfile = getSeller();
-        if (sellerProfile.name || sellerProfile.address) {
-            return {
-                name: sellerProfile.name || '',
-                nip: sessionNip || '',
-                address: sellerProfile.address || '',
-                bankAccount: sellerProfile.bankAccount || '',
-            };
-        }
-        const raw = localStorage.getItem(SELLER_KEY);
-        if (raw) {
-            const obj = JSON.parse(raw);
-            return {
-                name: obj.name || '',
-                nip: sessionNip || sanitizeNip(obj.nip || ''),
-                address: obj.address || '',
-                bankAccount: obj.bankAccount || '',
-            };
-        }
-    } catch {
-        // fallback
-    }
-    return { ...emptyParty, nip: sessionNip || '' };
+    return { ...getSeller(), nip: sessionNip || '' };
 }
 
 export function loadDraft(sessionNip?: string | null): InvoiceDraft | null {
@@ -66,17 +42,13 @@ export function saveDraft(draft: InvoiceDraft): void {
     localStorage.setItem(SELLER_KEY, JSON.stringify(draft.seller));
 }
 
-export function isValidBankAccount(account: string | undefined): boolean {
-    if (!account) return false;
-    return account.replace(/[^0-9]/g, '').length === 26;
-}
-
 export function createEmptyDraft(sessionNip?: string | null): InvoiceDraft {
     const seller = loadSellerFromStorage(sessionNip);
+    const { placeDefault, dueDaysDefault, paymentMethodDefault } = getSettings().invoicing;
     const issue = today();
     return {
         number: suggestNumber(),
-        place: 'Warszawa',
+        place: placeDefault,
         issueDate: issue,
         sellDate: issue,
         currency: 'PLN',
@@ -84,9 +56,9 @@ export function createEmptyDraft(sessionNip?: string | null): InvoiceDraft {
         buyer: { ...emptyParty },
         lines: [{ ...emptyLine }],
         payment: {
-            method: 'przelew',
-            dueDays: 14,
-            dueDate: addDays(issue, 14),
+            method: paymentMethodDefault,
+            dueDays: dueDaysDefault,
+            dueDate: addDays(issue, dueDaysDefault),
             bankAccount: seller.bankAccount,
         },
     };
@@ -112,7 +84,7 @@ export function loadImportedData(): { draft: InvoiceDraft; draftId: string } | n
 
         const draft: InvoiceDraft = {
             number: data.invoiceNumber || suggestNumber(),
-            place: 'Warszawa',
+            place: getSettings().invoicing.placeDefault,
             issueDate: data.issueDate,
             sellDate: data.saleDate || data.issueDate,
             currency: 'PLN',

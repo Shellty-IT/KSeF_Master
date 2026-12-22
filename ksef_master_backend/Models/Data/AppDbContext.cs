@@ -39,7 +39,7 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => e.UserId).IsUnique();
             entity.HasIndex(e => e.Nip);
 
-            entity.Property(e => e.CompanyName).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.CompanyName).IsRequired().HasMaxLength(CompanyProfile.CompanyNameMaxLength);
             entity.Property(e => e.Nip).IsRequired().HasMaxLength(10);
             entity.Property(e => e.AuthMethod).IsRequired().HasMaxLength(20).HasDefaultValue("token");
             entity.Property(e => e.IsActive).IsRequired();

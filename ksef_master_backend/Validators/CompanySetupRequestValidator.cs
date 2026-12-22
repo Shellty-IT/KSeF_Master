@@ -1,17 +1,18 @@
 ﻿using FluentValidation;
+using KSeF.Backend.Models.Constants;
+using KSeF.Backend.Models.Data;
 using KSeF.Backend.Models.Requests;
 
 namespace KSeF.Backend.Validators;
 
 public class CompanySetupRequestValidator : AbstractValidator<CompanySetupRequest>
 {
-    private static readonly string[] AllowedEnvironments = ["Test", "Production"];
-
     public CompanySetupRequestValidator()
     {
         RuleFor(x => x.CompanyName)
             .NotEmpty().WithMessage("Nazwa firmy jest wymagana")
-            .MaximumLength(500).WithMessage("Nazwa firmy nie może przekraczać 500 znaków");
+            .MaximumLength(CompanyProfile.CompanyNameMaxLength)
+            .WithMessage($"Nazwa firmy nie może przekraczać {CompanyProfile.CompanyNameMaxLength} znaków");
 
         RuleFor(x => x.Nip)
             .NotEmpty().WithMessage("NIP jest wymagany")
@@ -24,7 +25,7 @@ public class CompanySetupRequestValidator : AbstractValidator<CompanySetupReques
 
         RuleFor(x => x.KsefEnvironment)
             .NotEmpty().WithMessage("Środowisko KSeF jest wymagane")
-            .Must(e => AllowedEnvironments.Contains(e))
+            .Must(KSeFConstants.Environments.IsSupported)
             .WithMessage("Dozwolone środowiska: 'Test' lub 'Production'");
     }
 }

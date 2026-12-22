@@ -13,6 +13,10 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFInvoiceSendService : IKSeFInvoiceSendService
 {
+    private const int AcceptedCode = 200;
+    private const int FirstErrorCode = 400;
+    private const int MaxStatusPollingAttempts = 15;
+
     private readonly IKSeFApiClient _apiClient;
     private readonly IKSeFAuthService _authService;
     private readonly IKSeFCryptoService _cryptoService;
@@ -40,6 +44,8 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
         _xmlGenerator = xmlGenerator;
         _logger = logger;
     }
+
+    public TimeSpan StatusPollingDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     public async Task<SendInvoiceResult> SendInvoiceAsync(
         CreateInvoiceRequest request,
@@ -81,12 +87,13 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
                 offlineMode = false
             };
 
-            var url = $"sessions/online/{_session.SessionReferenceNumber}/invoices";
+            var sessionReference = _session.SessionReferenceNumber!;
 
             _logger.LogInformation("Wysyłanie faktury {Number} do sesji {Ref}",
-                request.InvoiceNumber, _session.SessionReferenceNumber);
+                request.InvoiceNumber, sessionReference);
 
-            using var response = await _apiClient.PostJsonAsync(url, requestBody, cancellationToken);
+            using var response = await _apiClient.PostJsonAsync(
+                $"sessions/online/{sessionReference}/invoices", requestBody, cancellationToken);
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
             _logger.LogInformation("Send invoice response: {Status}", response.StatusCode);
@@ -98,14 +105,20 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
                 return Fail($"Błąd wysyłania faktury: {error}");
             }
 
-            var apiResponse = JsonSerializer.Deserialize<SendInvoiceApiResponse>(responseBody, JsonOptions);
+            var invoiceReference = JsonSerializer
+                .Deserialize<SendInvoiceApiResponse>(responseBody, JsonOptions)!.ReferenceNumber;
+            var invoice = await WaitForInvoiceStatusAsync(sessionReference, invoiceReference, cancellationToken);
+
+            if (invoice?.Status.Code >= FirstErrorCode)
+                return Fail($"KSeF odrzucił fakturę: {invoice.Status.FullDescription}");
 
             return new SendInvoiceResult
             {
                 Success = true,
-                ElementReferenceNumber = apiResponse?.ElementReferenceNumber ?? apiResponse?.ReferenceNumber,
-                ProcessingCode = apiResponse?.ProcessingCode,
-                ProcessingDescription = apiResponse?.ProcessingDescription,
+                ElementReferenceNumber = invoiceReference,
+                KsefNumber = invoice?.KsefNumber,
+                ProcessingCode = invoice?.Status.Code,
+                ProcessingDescription = invoice?.Status.Description,
                 InvoiceHash = invoiceHash
             };
         }
@@ -114,6 +127,43 @@ public class KSeFInvoiceSendService : IKSeFInvoiceSendService
             _logger.LogError(ex, "Błąd wysyłania faktury: {Number}", request.InvoiceNumber);
             return Fail("Nie udało się wysłać faktury do KSeF");
         }
+    }
+
+    private async Task<SessionInvoiceStatusResponse?> WaitForInvoiceStatusAsync(
+        string sessionReference,
+        string invoiceReference,
+        CancellationToken cancellationToken)
+    {
+        SessionInvoiceStatusResponse? invoice = null;
+
+        try
+        {
+            for (var attempt = 1; attempt <= MaxStatusPollingAttempts; attempt++)
+            {
+                await Task.Delay(StatusPollingDelay, cancellationToken);
+
+                using var response = await _apiClient.GetAsync(
+                    $"sessions/{sessionReference}/invoices/{invoiceReference}", cancellationToken);
+                var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("Nie udało się sprawdzić statusu faktury {Ref}: {Error}",
+                        invoiceReference, KSeFErrorParser.Parse(responseBody));
+                    break;
+                }
+
+                invoice = JsonSerializer.Deserialize<SessionInvoiceStatusResponse>(responseBody, JsonOptions);
+                if (invoice?.Status.Code >= AcceptedCode)
+                    break;
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Nie udało się sprawdzić statusu faktury {Ref}", invoiceReference);
+        }
+
+        return invoice;
     }
 
     private static SendInvoiceResult Fail(string error) =>

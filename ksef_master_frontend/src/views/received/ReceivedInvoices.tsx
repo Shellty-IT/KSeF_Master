@@ -7,7 +7,7 @@ import InvoiceListToolbar from '../../components/features/invoices/InvoiceListTo
 import InvoicePagination from '../../components/features/invoices/InvoicePagination';
 import InvoicesTable from '../../components/features/invoices/InvoicesTable';
 import SyncErrorAlert from '../../components/features/invoices/SyncErrorAlert';
-import { listReceived } from '../../services/ksefApi';
+import { listReceived } from '../../services/ksef/invoiceApi';
 import type { Invoice } from '../../types/ksef';
 import type { RiskFilter } from '../../types/fraud';
 import { useInvoiceFilters } from '../../hooks/useInvoiceFilters';
@@ -16,8 +16,7 @@ import { usePagination } from '../../hooks/usePagination';
 import { useSyncInvoices } from '../../hooks/useSyncInvoices';
 import { useInvoicePdfDownload } from '../../hooks/useInvoicePdfDownload';
 import { useAuth } from '../../hooks/useAuth';
-import SideNav from '../../components/layout/SideNav';
-import TopBar from '../../components/layout/TopBar';
+import PageLayout from '../../components/layout/PageLayout';
 import { AlertCircle } from 'lucide-react';
 
 export default function ReceivedInvoices() {
@@ -88,96 +87,88 @@ export default function ReceivedInvoices() {
     }
 
     return (
-        <div className="flex h-screen overflow-hidden bg-background">
-            <SideNav />
-            <main className="flex flex-1 flex-col overflow-hidden">
-                <TopBar />
-                <div className="flex-1 overflow-y-auto">
-                    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-8">
-                        <header>
-                            <h1 className="text-2xl font-bold tracking-tight text-foreground">Faktury odebrane</h1>
-                            <p className="mt-1 text-sm text-muted-foreground">Lista dokumentów odebranych w KSeF</p>
-                        </header>
+        <PageLayout contentClassName="max-w-7xl space-y-4 p-4 sm:p-8">
+            <header>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">Faktury odebrane</h1>
+                <p className="mt-1 text-sm text-muted-foreground">Lista dokumentów odebranych w KSeF</p>
+            </header>
 
-                        <KsefStatusAlerts needsCompanySetup={needsCompanySetup} isKsefConnected={isKsefConnected} />
+            <KsefStatusAlerts needsCompanySetup={needsCompanySetup} isKsefConnected={isKsefConnected} />
 
-                        <SyncErrorAlert message={syncError} />
+            <SyncErrorAlert message={syncError} />
 
-                        <section className="ks-card p-4" aria-labelledby="risk-summary-title">
-                            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                                <div className="flex items-start gap-2.5">
-                                    <AlertCircle className={`mt-0.5 h-4 w-4 shrink-0 ${fraudSummary.total > 0 ? 'text-destructive' : 'text-accent'}`} />
-                                    <div>
-                                        <h2 id="risk-summary-title" className="text-sm font-semibold text-foreground">Sygnały ryzyka</h2>
-                                        <p className="mt-0.5 text-[12px] text-muted-foreground">
-                                            {fraudSummary.total > 0
-                                                ? `${fraudSummary.total} faktur wymaga weryfikacji. Alert nie przesądza o nieprawidłowości.`
-                                                : 'Nie wykryto sygnałów wymagających weryfikacji.'}
-                                        </p>
-                                    </div>
-                                </div>
-                                <div className="flex flex-wrap gap-2" role="group" aria-label="Filtr poziomu ryzyka">
-                                    {([
-                                        { id: 'all', label: 'Wszystkie', count: data.length, cls: 'border-border' },
-                                        { id: 'suspicious', label: 'Wymagają uwagi', count: fraudSummary.total, cls: 'border-warning/40' },
-                                        { id: 'high', label: 'Wysokie', count: fraudSummary.high, cls: 'border-destructive/40' },
-                                        { id: 'medium', label: 'Średnie', count: fraudSummary.medium, cls: 'border-warning/40' },
-                                        { id: 'low', label: 'Niskie', count: fraudSummary.low, cls: 'border-border' },
-                                    ] as const).map(option => (
-                                        <button
-                                            key={option.id}
-                                            type="button"
-                                            aria-pressed={riskFilter === option.id}
-                                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium transition ${option.cls} ${
-                                                riskFilter === option.id
-                                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                                    : 'bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
-                                            }`}
-                                            onClick={() => { setRiskFilter(option.id); setPage(1); }}
-                                        >
-                                            {option.label}
-                                            <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${riskFilter === option.id ? 'bg-white/15' : 'bg-muted'}`}>
-                                                {option.count}
-                                            </span>
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        </section>
-
-                        <InvoiceListToolbar
-                            selectedCount={selectedCount}
-                            total={total}
-                            isRefreshing={isFetching && !isLoading}
-                            pageSize={pageSize}
-                            onPageSizeChange={changePageSize}
-                            isKsefConnected={isKsefConnected}
-                            isSyncing={isSyncing}
-                            onSync={sync}
-                        />
-
-                        <InvoiceFilters filters={filters} onChange={(next) => { setFilters(next); setPage(1); }} onReset={() => { resetFilters(); setPage(1); }} />
-
-                        <InvoicesTable
-                            invoices={pageItems}
-                            contractorNipLabel="NIP sprzedawcy"
-                            isLoading={isLoading}
-                            hasError={error !== null}
-                            isKsefConnected={isKsefConnected}
-                            selection={selection}
-                            onToggleSelection={toggleSelection}
-                            onToggleSelectAll={toggleSelectAll}
-                            downloadingInvoiceId={downloadingPdf}
-                            canDownloadPdf={invoice => Boolean(invoice.invoiceHash)}
-                            onDownloadPdf={handleDownloadPdf}
-                            renderStatus={renderRiskStatus}
-                            getRowClassName={getRiskRowClassName}
-                        />
-
-                        <InvoicePagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+            <section className="ks-card p-4" aria-labelledby="risk-summary-title">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex items-start gap-2.5">
+                        <AlertCircle className={`mt-0.5 h-4 w-4 shrink-0 ${fraudSummary.total > 0 ? 'text-destructive' : 'text-accent'}`} />
+                        <div>
+                            <h2 id="risk-summary-title" className="text-sm font-semibold text-foreground">Sygnały ryzyka</h2>
+                            <p className="mt-0.5 text-[12px] text-muted-foreground">
+                                {fraudSummary.total > 0
+                                    ? `${fraudSummary.total} faktur wymaga weryfikacji. Alert nie przesądza o nieprawidłowości.`
+                                    : 'Nie wykryto sygnałów wymagających weryfikacji.'}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Filtr poziomu ryzyka">
+                        {([
+                            { id: 'all', label: 'Wszystkie', count: data.length, cls: 'border-border' },
+                            { id: 'suspicious', label: 'Wymagają uwagi', count: fraudSummary.total, cls: 'border-warning/40' },
+                            { id: 'high', label: 'Wysokie', count: fraudSummary.high, cls: 'border-destructive/40' },
+                            { id: 'medium', label: 'Średnie', count: fraudSummary.medium, cls: 'border-warning/40' },
+                            { id: 'low', label: 'Niskie', count: fraudSummary.low, cls: 'border-border' },
+                        ] as const).map(option => (
+                            <button
+                                key={option.id}
+                                type="button"
+                                aria-pressed={riskFilter === option.id}
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-medium transition ${option.cls} ${
+                                    riskFilter === option.id
+                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                        : 'bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+                                }`}
+                                onClick={() => { setRiskFilter(option.id); setPage(1); }}
+                            >
+                                {option.label}
+                                <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${riskFilter === option.id ? 'bg-white/15' : 'bg-muted'}`}>
+                                    {option.count}
+                                </span>
+                            </button>
+                        ))}
                     </div>
                 </div>
-            </main>
-        </div>
+            </section>
+
+            <InvoiceListToolbar
+                selectedCount={selectedCount}
+                total={total}
+                isRefreshing={isFetching && !isLoading}
+                pageSize={pageSize}
+                onPageSizeChange={changePageSize}
+                isKsefConnected={isKsefConnected}
+                isSyncing={isSyncing}
+                onSync={sync}
+            />
+
+            <InvoiceFilters filters={filters} onChange={(next) => { setFilters(next); setPage(1); }} onReset={() => { resetFilters(); setPage(1); }} />
+
+            <InvoicesTable
+                invoices={pageItems}
+                contractorNipLabel="NIP sprzedawcy"
+                isLoading={isLoading}
+                hasError={error !== null}
+                isKsefConnected={isKsefConnected}
+                selection={selection}
+                onToggleSelection={toggleSelection}
+                onToggleSelectAll={toggleSelectAll}
+                downloadingInvoiceId={downloadingPdf}
+                canDownloadPdf={invoice => Boolean(invoice.invoiceHash)}
+                onDownloadPdf={handleDownloadPdf}
+                renderStatus={renderRiskStatus}
+                getRowClassName={getRiskRowClassName}
+            />
+
+            <InvoicePagination page={page} totalPages={totalPages} total={total} pageSize={pageSize} onPageChange={setPage} />
+        </PageLayout>
     );
 }

@@ -1,5 +1,7 @@
 // Program.cs
 using KSeF.Backend.Infrastructure.Extensions;
+using KSeF.Backend.Models.Common;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,7 +13,12 @@ builder.AddAppServices();
 builder.AddSwagger();
 builder.AddAppCors();
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = context =>
+        new BadRequestObjectResult(ApiResponse.Fail(string.Join("; ", context.ModelState.Values
+            .SelectMany(entry => entry.Errors)
+            .Select(error => error.ErrorMessage)
+            .Distinct()))));
 
 var app = builder.Build();
 

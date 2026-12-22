@@ -83,7 +83,6 @@ public static class ServicesExtensions
         services.AddScoped<IKSeFInvoiceStatsService, KSeFInvoiceStatsService>();
         services.AddScoped<IKSeFOnlineSessionService, KSeFOnlineSessionService>();
         services.AddScoped<IKSeFInvoiceSendService, KSeFInvoiceSendService>();
-        services.AddScoped<IKSeFInvoiceService, KSeFInvoiceFacade>();
     }
 
     private static void RegisterPdfServices(IServiceCollection services)
@@ -104,6 +103,7 @@ public static class ServicesExtensions
     private static void RegisterOtherServices(IServiceCollection services)
     {
         services.AddScoped<InvoiceXmlGenerator>();
+        services.AddScoped<SmartQuoteWebhookClient>();
         services.AddScoped<IExternalDraftService, ExternalDraftService>();
     }
 

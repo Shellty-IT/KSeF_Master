@@ -1,16 +1,13 @@
-﻿import { useState, useEffect } from 'react';
+﻿import { useState } from 'react';
+import { useTransientMessage } from '../../../hooks/useTransientMessage';
 import PrimaryButton from '../../../components/ui/PrimaryButton';
 import { getAlertSettings, saveAlertSettings, clearDismissedAlerts } from '../../../services/fraudDetection';
 import type { AlertSettings } from '../../../types/fraud';
 import { Save, RefreshCw } from 'lucide-react';
 
 export default function TabFraudDetection() {
-    const [alertSettings, setAlertSettings] = useState<AlertSettings>(getAlertSettings());
-    const [info, setInfo] = useState<string | null>(null);
-
-    useEffect(() => { setAlertSettings(getAlertSettings()); }, []);
-
-    function showInfo(msg: string) { setInfo(msg); setTimeout(() => setInfo(null), 1800); }
+    const [alertSettings, setAlertSettings] = useState<AlertSettings>(getAlertSettings);
+    const [info, showInfo] = useTransientMessage(1800);
 
     function handleSave() { saveAlertSettings(alertSettings); showInfo('Ustawienia analizy ryzyka zapisane.'); }
 

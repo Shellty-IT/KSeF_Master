@@ -49,30 +49,15 @@ public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
             if (string.IsNullOrWhiteSpace(responseBody))
                 return Fail("Brak danych faktury w odpowiedzi");
 
-            var parsed = ParseInvoiceXml(responseBody);
-            var invoiceHash = response.Headers.TryGetValues("x-ms-meta-hash", out var hashValues)
+            var details = ParseInvoiceXml(responseBody);
+            details.Success = true;
+            details.KsefNumber = ksefNumber;
+            details.InvoiceXml = responseBody;
+            details.InvoiceHash = response.Headers.TryGetValues("x-ms-meta-hash", out var hashValues)
                 ? hashValues.FirstOrDefault()
                 : null;
 
-            return new InvoiceDetailsResult
-            {
-                Success = true,
-                InvoiceHash = invoiceHash,
-                InvoiceXml = responseBody,
-                KsefNumber = ksefNumber,
-                InvoiceNumber = parsed.InvoiceNumber,
-                IssueDate = parsed.IssueDate,
-                SellerNip = parsed.SellerNip,
-                SellerName = parsed.SellerName,
-                SellerAddress = parsed.SellerAddress,
-                BuyerNip = parsed.BuyerNip,
-                BuyerName = parsed.BuyerName,
-                BuyerAddress = parsed.BuyerAddress,
-                NetTotal = parsed.NetTotal,
-                VatTotal = parsed.VatTotal,
-                GrossTotal = parsed.GrossTotal,
-                Items = parsed.Items
-            };
+            return details;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -84,7 +69,7 @@ public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
     private static InvoiceDetailsResult Fail(string error) =>
         new() { Success = false, Error = error };
 
-    private static ParsedInvoice ParseInvoiceXml(string xml)
+    private static InvoiceDetailsResult ParseInvoiceXml(string xml)
     {
         var doc = new XmlDocument { XmlResolver = null };
         doc.LoadXml(xml);
@@ -100,7 +85,7 @@ public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
             .Select(node => ParseItem(node, nsmgr))
             .ToList() ?? [];
 
-        return new ParsedInvoice
+        return new InvoiceDetailsResult
         {
             InvoiceNumber = doc.SelectSingleNode("//f:P_2", nsmgr)?.InnerText,
             IssueDate = doc.SelectSingleNode("//f:P_1", nsmgr)?.InnerText,
@@ -111,7 +96,7 @@ public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
             BuyerName = doc.SelectSingleNode("//f:Podmiot2/f:DaneIdentyfikacyjne/f:Nazwa", nsmgr)?.InnerText,
             BuyerAddress = ReadAddress(doc.SelectSingleNode("//f:Podmiot2/f:Adres", nsmgr), nsmgr),
             NetTotal = SumNodes(doc, "//f:Fa/*[starts-with(local-name(), 'P_13_')]", nsmgr),
-            VatTotal = SumNodes(doc, "//f:Fa/*[starts-with(local-name(), 'P_14_')]", nsmgr),
+            VatTotal = SumNodes(doc, "//f:Fa/*[starts-with(local-name(), 'P_14_') and not(contains(local-name(), 'W'))]", nsmgr),
             GrossTotal = ParseDecimal(doc.SelectSingleNode("//f:Fa/f:P_15", nsmgr)?.InnerText),
             Items = items
         };
@@ -168,20 +153,4 @@ public class KSeFInvoiceDetailsService : IKSeFInvoiceDetailsService
         decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : 0m;
-
-    private sealed class ParsedInvoice
-    {
-        public string? InvoiceNumber { get; init; }
-        public string? IssueDate { get; init; }
-        public string? SellerNip { get; init; }
-        public string? SellerName { get; init; }
-        public string? SellerAddress { get; init; }
-        public string? BuyerNip { get; init; }
-        public string? BuyerName { get; init; }
-        public string? BuyerAddress { get; init; }
-        public decimal NetTotal { get; init; }
-        public decimal VatTotal { get; init; }
-        public decimal GrossTotal { get; init; }
-        public List<InvoiceItemResult> Items { get; init; } = [];
-    }
 }

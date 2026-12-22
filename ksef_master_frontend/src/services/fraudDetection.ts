@@ -1,4 +1,4 @@
-import type { Invoice } from './ksefApi';
+import type { Invoice } from '../types/ksef';
 import {
     defaultAlertSettings,
     type AlertSettings,

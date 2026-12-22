@@ -22,11 +22,16 @@ public class InvoiceRepository : IInvoiceRepository
             .ToListAsync();
     }
 
-    public async Task<DateTime?> GetLatestAcquisitionTimestampAsync(int companyProfileId, string direction)
+    public async Task<DateTime?> GetLatestPermanentStorageDateAsync(
+        int companyProfileId,
+        string environment,
+        string direction)
     {
         return await _db.Invoices
-            .Where(i => i.CompanyProfileId == companyProfileId && i.Direction == direction)
-            .MaxAsync(i => (DateTime?)i.AcquisitionTimestamp);
+            .Where(i => i.CompanyProfileId == companyProfileId &&
+                        i.KsefEnvironment == environment &&
+                        i.Direction == direction)
+            .MaxAsync(i => i.PermanentStorageDate);
     }
 
     public async Task<List<string>> GetExistingKsefNumbersAsync(int companyProfileId)

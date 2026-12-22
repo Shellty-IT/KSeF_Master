@@ -9,7 +9,6 @@ interface Props {
     placeholder?: string;
     min?: number;
     max?: number;
-    step?: number;
     name?: string;
     disabled?: boolean;
     required?: boolean;
@@ -25,7 +24,6 @@ export default function NumberInput({
     placeholder,
     min,
     max,
-    step: _step = 0.01,
     name,
     disabled,
     required,
@@ -33,8 +31,6 @@ export default function NumberInput({
     suffix,
     compact = false,
 }: Props) {
-    void _step;
-
     const [text, setText] = useState<string>(value === undefined ? '' : String(value));
 
     useEffect(() => {

@@ -25,6 +25,12 @@ public class CreateInvoiceRequest
     [JsonPropertyName("currency")]
     public string Currency { get; set; } = "PLN";
 
+    [JsonPropertyName("exchangeRate")]
+    public decimal? ExchangeRate { get; set; }
+
+    [JsonPropertyName("vatExemptionReason")]
+    public string? VatExemptionReason { get; set; }
+
     [JsonPropertyName("issuePlace")]
     public string? IssuePlace { get; set; }
 

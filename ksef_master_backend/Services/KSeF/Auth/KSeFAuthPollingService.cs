@@ -1,4 +1,5 @@
 ﻿// Services/KSeF/Auth/KSeFAuthPollingService.cs
+using System.Net;
 using System.Text.Json;
 using KSeF.Backend.Infrastructure.KSeF;
 using KSeF.Backend.Models.Responses.Auth;
@@ -9,7 +10,7 @@ namespace KSeF.Backend.Services.KSeF.Auth;
 public class KSeFAuthPollingService : IKSeFAuthPollingService
 {
     private const int MaxPollingAttempts = 60;
-    private const int PollingDelayMs = 2000;
+    private const int FirstErrorCode = 400;
 
     private readonly ILogger<KSeFAuthPollingService> _logger;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -18,6 +19,8 @@ public class KSeFAuthPollingService : IKSeFAuthPollingService
     {
         _logger = logger;
     }
+
+    public TimeSpan PollingDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     public async Task<string?> PollAuthStatusAsync(
         HttpClient client,
@@ -29,9 +32,9 @@ public class KSeFAuthPollingService : IKSeFAuthPollingService
 
         for (var attempt = 1; attempt <= MaxPollingAttempts; attempt++)
         {
-            await Task.Delay(PollingDelayMs, cancellationToken);
+            await Task.Delay(PollingDelay, cancellationToken);
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"auth/{referenceNumber}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"auth/rev2/{referenceNumber}");
             request.Headers.Add("Authorization", $"Bearer {authenticationToken}");
 
             using var response = await client.SendAsync(request, cancellationToken);
@@ -42,6 +45,12 @@ public class KSeFAuthPollingService : IKSeFAuthPollingService
                 var error = KSeFErrorParser.Parse(responseBody);
                 _logger.LogDebug("Polling attempt {Attempt}: {Status} - {Error}",
                     attempt, response.StatusCode, error);
+
+                var isTemporary = response.StatusCode is HttpStatusCode.TooManyRequests
+                    or >= HttpStatusCode.InternalServerError;
+                if (!isTemporary)
+                    throw new KSeFApiException(error, response.StatusCode);
+
                 continue;
             }
 
@@ -58,6 +67,9 @@ public class KSeFAuthPollingService : IKSeFAuthPollingService
                 _logger.LogInformation("✓ Status 200 — gotowy do redeem po {Attempt} próbach", attempt);
                 return authenticationToken;
             }
+
+            if (status?.Status?.Code >= FirstErrorCode)
+                throw new KSeFApiException(status.Status.FullDescription);
 
             _logger.LogDebug("Polling attempt {Attempt}/{Max}: Status={Code}",
                 attempt, MaxPollingAttempts, status?.Status?.Code);

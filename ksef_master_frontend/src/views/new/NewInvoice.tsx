@@ -18,12 +18,10 @@ export default function NewInvoice() {
 
     const {
         draft, setDraft, errors, info, isSending, isAuthenticated,
-        isImported, invoiceSent, totals,
+        isImported, totals,
         updateBuyer, updateLine, addLine, removeLine,
         saveDraftToStorage, clearForm, handlePrint, handleSendToKsef,
     } = useNewInvoice();
-
-    const showCloseButton = isKsefConnected && invoiceSent;
 
     return (
         <div className="flex h-screen overflow-hidden bg-background print-hide-nav">
@@ -56,7 +54,7 @@ export default function NewInvoice() {
                                     <Send className="h-4 w-4" />
                                     {isSending ? 'Wysyłanie...' : 'Wyślij do KSeF'}
                                 </PrimaryButton>
-                                {showCloseButton && (
+                                {isKsefConnected && (
                                     <button
                                         className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-4 py-2 text-sm transition hover:bg-secondary disabled:opacity-40"
                                         onClick={closeSession} disabled={isClosing}
@@ -106,6 +104,8 @@ export default function NewInvoice() {
                             onSellerChange={patch => setDraft(prev => ({ ...prev, seller: { ...prev.seller, ...patch } }))}
                             onBuyerChange={updateBuyer} />
                         <InvoiceLinesTable lines={draft.lines} totals={totals}
+                            vatExemptionReason={draft.vatExemptionReason ?? ''}
+                            onVatExemptionReasonChange={vatExemptionReason => setDraft(prev => ({ ...prev, vatExemptionReason }))}
                             onUpdateLine={updateLine} onAddLine={addLine} onRemoveLine={removeLine} />
                         <InvoicePayment payment={draft.payment}
                             onChange={patch => setDraft(prev => ({ ...prev, payment: { ...prev.payment, ...patch } }))} />

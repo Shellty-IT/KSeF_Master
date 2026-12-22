@@ -1,6 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import SideNav from '../../components/layout/SideNav';
-import TopBar from '../../components/layout/TopBar';
+import PageLayout from '../../components/layout/PageLayout';
 import TabKsefConnection from './tabs/TabKsefConnection';
 import TabCompanyProfile from './tabs/TabCompanyProfile';
 import TabFraudDetection from './tabs/TabFraudDetection';
@@ -38,78 +37,70 @@ export default function Settings() {
     }
 
     return (
-        <div className="flex h-screen overflow-hidden bg-background">
-            <SideNav />
-            <main className="flex flex-1 flex-col overflow-hidden">
-                <TopBar />
-                <div className="flex-1 overflow-y-auto">
-                    <div className="mx-auto max-w-6xl space-y-6 p-5 sm:p-8">
-                        <header>
-                            <h1 className="text-2xl font-bold tracking-tight text-foreground">Ustawienia</h1>
-                            <p className="mt-1 text-sm text-muted-foreground">Konfiguracja integracji, organizacji, faktur i bezpieczeństwa danych</p>
-                        </header>
+        <PageLayout contentClassName="max-w-6xl space-y-6 p-5 sm:p-8">
+            <header>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">Ustawienia</h1>
+                <p className="mt-1 text-sm text-muted-foreground">Konfiguracja integracji, organizacji, faktur i bezpieczeństwa danych</p>
+            </header>
 
-                        <div className="lg:hidden">
-                            <label className="ks-label" htmlFor="settings-section">Sekcja ustawień</label>
-                            <select
-                                id="settings-section"
-                                className="ks-input mt-1.5"
-                                value={activeTab}
-                                onChange={(event) => selectTab(event.target.value as SettingsTab)}
-                            >
-                                {TABS.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
-                            </select>
-                        </div>
+            <div className="lg:hidden">
+                <label className="ks-label" htmlFor="settings-section">Sekcja ustawień</label>
+                <select
+                    id="settings-section"
+                    className="ks-input mt-1.5"
+                    value={activeTab}
+                    onChange={(event) => selectTab(event.target.value as SettingsTab)}
+                >
+                    {TABS.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
+                </select>
+            </div>
 
-                        <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-                            <nav className="ks-card sticky top-4 hidden overflow-hidden p-2 lg:block" aria-label="Sekcje ustawień">
-                                {SETTINGS_GROUPS.map(group => (
-                                    <div key={group} className="mb-2 last:mb-0">
-                                        <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{group}</p>
-                                        <div className="space-y-0.5">
-                                            {TABS.filter(tab => tab.group === group).map(({ id, label, Icon }) => (
-                                                <button
-                                                    key={id}
-                                                    type="button"
-                                                    aria-current={activeTab === id ? 'page' : undefined}
-                                                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition ${
-                                                        activeTab === id
-                                                            ? 'bg-primary text-primary-foreground shadow-sm'
-                                                            : id === 'danger'
-                                                                ? 'text-destructive hover:bg-destructive/5'
-                                                                : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
-                                                    }`}
-                                                    onClick={() => selectTab(id)}
-                                                >
-                                                    <Icon className="h-4 w-4 shrink-0" />
-                                                    {label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
+            <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+                <nav className="ks-card sticky top-4 hidden overflow-hidden p-2 lg:block" aria-label="Sekcje ustawień">
+                    {SETTINGS_GROUPS.map(group => (
+                        <div key={group} className="mb-2 last:mb-0">
+                            <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{group}</p>
+                            <div className="space-y-0.5">
+                                {TABS.filter(tab => tab.group === group).map(({ id, label, Icon }) => (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        aria-current={activeTab === id ? 'page' : undefined}
+                                        className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition ${
+                                            activeTab === id
+                                                ? 'bg-primary text-primary-foreground shadow-sm'
+                                                : id === 'danger'
+                                                    ? 'text-destructive hover:bg-destructive/5'
+                                                    : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+                                        }`}
+                                        onClick={() => selectTab(id)}
+                                    >
+                                        <Icon className="h-4 w-4 shrink-0" />
+                                        {label}
+                                    </button>
                                 ))}
-                            </nav>
-
-                            <section aria-labelledby="settings-section-title" className="min-w-0 space-y-4">
-                                <div className="border-b border-border pb-4">
-                                    <div className="flex items-center gap-2">
-                                        <ActiveSectionIcon className="h-5 w-5 text-accent" />
-                                        <h2 id="settings-section-title" className="text-lg font-semibold text-foreground">{activeDefinition.label}</h2>
-                                    </div>
-                                    <p className="mt-1 text-sm text-muted-foreground">{activeDefinition.description}</p>
-                                </div>
-
-                                {activeTab === 'ksef'            && <TabKsefConnection />}
-                                {activeTab === 'company'         && <TabCompanyProfile />}
-                                {activeTab === 'fraud'           && <TabFraudDetection />}
-                                {activeTab === 'invoiceDefaults' && <TabInvoiceDefaults />}
-                                {activeTab === 'print'           && <TabPrintPdf />}
-                                {activeTab === 'danger'          && <TabDangerZone />}
-                            </section>
+                            </div>
                         </div>
+                    ))}
+                </nav>
+
+                <section aria-labelledby="settings-section-title" className="min-w-0 space-y-4">
+                    <div className="border-b border-border pb-4">
+                        <div className="flex items-center gap-2">
+                            <ActiveSectionIcon className="h-5 w-5 text-accent" />
+                            <h2 id="settings-section-title" className="text-lg font-semibold text-foreground">{activeDefinition.label}</h2>
+                        </div>
+                        <p className="mt-1 text-sm text-muted-foreground">{activeDefinition.description}</p>
                     </div>
-                </div>
-            </main>
-        </div>
+
+                    {activeTab === 'ksef'            && <TabKsefConnection />}
+                    {activeTab === 'company'         && <TabCompanyProfile />}
+                    {activeTab === 'fraud'           && <TabFraudDetection />}
+                    {activeTab === 'invoiceDefaults' && <TabInvoiceDefaults />}
+                    {activeTab === 'print'           && <TabPrintPdf />}
+                    {activeTab === 'danger'          && <TabDangerZone />}
+                </section>
+            </div>
+        </PageLayout>
     );
 }

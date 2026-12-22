@@ -18,6 +18,12 @@ const NAV_ITEMS = [
     { to: '/reports', label: 'Raporty', icon: BarChart3 },
 ];
 
+const KSEF_STATUS = {
+    connected: { label: 'Połączony', textClass: 'text-accent', dotClass: 'bg-accent', pingClass: '' },
+    expired: { label: 'Token wygasł', textClass: 'text-warning', dotClass: 'bg-warning', pingClass: 'bg-warning/60' },
+    disconnected: { label: 'Niepołączony', textClass: 'text-destructive/90', dotClass: 'bg-destructive', pingClass: 'bg-destructive/60' },
+};
+
 export default function SideNav() {
     const {
         isAppAuthenticated,
@@ -39,29 +45,11 @@ export default function SideNav() {
         navigate('/login');
     }
 
-    const ksefDotClass = isKsefConnected
-        ? 'bg-accent'
+    const ksefStatus = isKsefConnected
+        ? KSEF_STATUS.connected
         : ksefTokenExpired && authMethod === 'token'
-            ? 'bg-warning'
-            : 'bg-destructive';
-
-    const ksefPingClass = isKsefConnected
-        ? ''
-        : ksefTokenExpired && authMethod === 'token'
-            ? 'bg-warning/60'
-            : 'bg-destructive/60';
-
-    const ksefLabelColor = isKsefConnected
-        ? 'text-accent'
-        : ksefTokenExpired && authMethod === 'token'
-            ? 'text-warning'
-            : 'text-destructive/90';
-
-    const ksefStatusLabel = isKsefConnected
-        ? 'Połączony'
-        : ksefTokenExpired && authMethod === 'token'
-            ? 'Token wygasł'
-            : 'Niepołączony';
+            ? KSEF_STATUS.expired
+            : KSEF_STATUS.disconnected;
 
     return (
         <aside
@@ -115,14 +103,14 @@ export default function SideNav() {
                     <div className="mt-3 flex items-center justify-between rounded-lg bg-black/20 px-3 py-2">
                         <div className="flex items-center gap-2">
                             <span className="relative flex h-2 w-2">
-                                {ksefPingClass && (
-                                    <span className={`absolute inline-flex h-full w-full animate-ping rounded-full ${ksefPingClass}`} />
+                                {ksefStatus.pingClass && (
+                                    <span className={`absolute inline-flex h-full w-full animate-ping rounded-full ${ksefStatus.pingClass}`} />
                                 )}
-                                <span className={`relative inline-flex h-2 w-2 rounded-full ${ksefDotClass}`} />
+                                <span className={`relative inline-flex h-2 w-2 rounded-full ${ksefStatus.dotClass}`} />
                             </span>
                             <span className="text-[12px] font-medium text-sidebar-foreground">KSeF</span>
                         </div>
-                        <span className={`text-[11px] font-medium ${ksefLabelColor}`}>{ksefStatusLabel}</span>
+                        <span className={`text-[11px] font-medium ${ksefStatus.textClass}`}>{ksefStatus.label}</span>
                     </div>
 
                     {/* Auth method */}

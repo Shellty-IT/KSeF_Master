@@ -6,4 +6,5 @@ namespace KSeF.Backend.Services.Interfaces.KSeF;
 public interface IKSeFOnlineSessionService
 {
     Task<SessionResult> OpenOnlineSessionAsync(CancellationToken ct = default);
+    Task<SessionUpoResult> CloseSessionAndGetUpoAsync(CancellationToken ct = default);
 }

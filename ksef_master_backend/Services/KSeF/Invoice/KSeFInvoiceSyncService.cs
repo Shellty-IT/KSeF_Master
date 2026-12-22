@@ -1,3 +1,4 @@
+using KSeF.Backend.Infrastructure;
 using KSeF.Backend.Models.Constants;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses.Invoice;
@@ -10,24 +11,21 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
 {
-    private const int DeltaOverlapSeconds = 30;
+    private const int OverlapHours = 2;
     private const int InitialLookbackMonths = 3;
-    private const int WindowSizeMonths = 1;
+    private const int WindowSizeMonths = 3;
 
-    private readonly IKSeFAuthService _authService;
     private readonly KSeFSessionManager _session;
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly IKSeFInvoiceQueryService _queryService;
     private readonly ILogger<KSeFInvoiceSyncService> _logger;
 
     public KSeFInvoiceSyncService(
-        IKSeFAuthService authService,
         KSeFSessionManager session,
         IInvoiceRepository invoiceRepository,
         IKSeFInvoiceQueryService queryService,
         ILogger<KSeFInvoiceSyncService> logger)
     {
-        _authService = authService;
         _session = session;
         _invoiceRepository = invoiceRepository;
         _queryService = queryService;
@@ -44,28 +42,25 @@ public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
         if (!_session.IsAuthenticated)
             throw new UnauthorizedAccessException("Nie jesteś zalogowany do KSeF");
 
-        await _authService.RefreshTokenIfNeededAsync(cancellationToken);
-
-        var latestTimestamp = await _invoiceRepository.GetLatestAcquisitionTimestampAsync(companyProfileId, direction);
+        var latestStorageDate = await _invoiceRepository.GetLatestPermanentStorageDateAsync(
+            companyProfileId, environment, direction);
         var existingNumbers = await _invoiceRepository.GetExistingKsefNumbersAsync(companyProfileId);
         var existingSet = new HashSet<string>(existingNumbers);
 
         var subjectType = direction == KSeFConstants.Direction.Issued
             ? KSeFConstants.SubjectType.Subject1
             : KSeFConstants.SubjectType.Subject2;
-        var syncFrom = latestTimestamp.HasValue
-            ? latestTimestamp.Value.AddSeconds(-DeltaOverlapSeconds)
-            : DateTime.UtcNow.AddMonths(-InitialLookbackMonths);
         var syncTo = DateTime.UtcNow;
+        var syncFrom = latestStorageDate?.AddHours(-OverlapHours) ?? syncTo.AddMonths(-InitialLookbackMonths);
 
         _logger.LogInformation(
             "Delta sync [{Direction}] companyProfileId={CompanyProfileId} od {From} do {To}",
             direction, companyProfileId, syncFrom, syncTo);
 
         var windows = BuildDateWindows(syncFrom, syncTo, WindowSizeMonths);
-        var invoicesToUpsert = new List<InvoiceModel>();
         var newInvoiceCount = 0;
         var totalFetched = 0;
+        var hasMore = false;
 
         foreach (var (windowFrom, windowTo) in windows)
         {
@@ -78,7 +73,8 @@ public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
                 {
                     DateType = KSeFConstants.DateType.PermanentStorage,
                     From = windowFrom,
-                    To = windowTo
+                    To = windowTo,
+                    RestrictToPermanentStorageHwmDate = true
                 },
                 SortDescending = false
             };
@@ -98,29 +94,26 @@ public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
             }
 
             newInvoiceCount += windowNewCount;
-            invoicesToUpsert.AddRange(mappedInvoices);
+            await _invoiceRepository.UpsertManyAsync(mappedInvoices);
 
             _logger.LogInformation(
                 "Okno [{From} → {To}]: +{New} nowych faktur [{Direction}]",
                 windowFrom, windowTo, windowNewCount, direction);
+
+            hasMore = queryResult.IsTruncated;
+            if (hasMore)
+                break;
         }
 
-        if (invoicesToUpsert.Count > 0)
-        {
-            await _invoiceRepository.UpsertManyAsync(invoicesToUpsert);
-            _logger.LogInformation(
-                "Zsynchronizowano {Count} faktur, w tym {NewCount} nowych [{Direction}]",
-                invoicesToUpsert.Count, newInvoiceCount, direction);
-        }
-        else
-        {
-            _logger.LogInformation("Brak nowych faktur [{Direction}]", direction);
-        }
+        _logger.LogInformation(
+            "Zsynchronizowano {Count} faktur, w tym {NewCount} nowych [{Direction}]",
+            totalFetched, newInvoiceCount, direction);
 
         return new InvoiceSyncResult
         {
             NewCount = newInvoiceCount,
             TotalFetched = totalFetched,
+            HasMore = hasMore,
             SyncedAt = DateTime.UtcNow,
             Direction = direction
         };
@@ -179,7 +172,7 @@ public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
 
     private static DateTime? ParseIssueDate(string? value)
     {
-        if (!DateOnly.TryParseExact(value, "yyyy-MM-dd", out var date))
+        if (!FieldFormats.TryParseIsoDate(value, out var date))
             return null;
 
         return DateTime.SpecifyKind(date.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
@@ -188,8 +181,8 @@ public class KSeFInvoiceSyncService : IKSeFInvoiceSyncService
     private static DateTime? ToUtc(DateTime? dt)
     {
         if (dt == null) return null;
-        return dt.Value.Kind == DateTimeKind.Utc
-            ? dt.Value
-            : DateTime.SpecifyKind(dt.Value, DateTimeKind.Utc);
+        return dt.Value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(dt.Value, DateTimeKind.Utc)
+            : dt.Value.ToUniversalTime();
     }
 }

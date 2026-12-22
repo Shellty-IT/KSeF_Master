@@ -1,12 +1,17 @@
 ﻿using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
+using KSeF.Backend.Infrastructure;
 using KSeF.Backend.Models.Requests;
 
 namespace KSeF.Backend.Services.Invoice;
 
 public class InvoiceXmlGenerator
 {
+    private const string DomesticCurrency = "PLN";
+    private const string ExemptRate = "zw";
+    private static readonly string[] ReverseChargeRates = ["oo", "np ii"];
+
     private static readonly XNamespace Ns = "http://crd.gov.pl/wzor/2025/06/25/13775/";
 
     private static readonly VatSummaryField[] VatSummaryFields =
@@ -14,9 +19,12 @@ public class InvoiceXmlGenerator
         new("P_13_1", "P_14_1", ["23", "22"]),
         new("P_13_2", "P_14_2", ["8", "7"]),
         new("P_13_3", "P_14_3", ["5"]),
+        new("P_13_4", "P_14_4", ["4", "3"]),
         new("P_13_6_1", null, ["0"]),
-        new("P_13_7", null, ["zw"]),
-        new("P_13_8", null, ["np", "np i", "np ii"])
+        new("P_13_7", null, [ExemptRate]),
+        new("P_13_8", null, ["np", "np i"]),
+        new("P_13_9", null, ["np ii"]),
+        new("P_13_10", null, ["oo"])
     ];
 
     private readonly ILogger<InvoiceXmlGenerator> _logger;
@@ -76,44 +84,56 @@ public class InvoiceXmlGenerator
             Element("AdresL1", party.AddressLine1),
             OptionalElement("AdresL2", party.AddressLine2));
 
-    private static XElement BuildInvoiceBody(CreateInvoiceRequest invoice) =>
-        new(Ns + "Fa",
-            Element("KodWaluty", string.IsNullOrWhiteSpace(invoice.Currency) ? "PLN" : invoice.Currency),
+    private static XElement BuildInvoiceBody(CreateInvoiceRequest invoice)
+    {
+        var currency = string.IsNullOrWhiteSpace(invoice.Currency) ? DomesticCurrency : invoice.Currency;
+        var exchangeRate = currency == DomesticCurrency ? null : invoice.ExchangeRate;
+
+        return new XElement(Ns + "Fa",
+            Element("KodWaluty", currency),
             Element("P_1", invoice.IssueDate),
             OptionalElement("P_1M", invoice.IssuePlace),
             Element("P_2", invoice.InvoiceNumber),
             OptionalElement("P_6", invoice.SaleDate),
-            BuildVatSummary(invoice.Items),
+            BuildVatSummary(invoice.Items, exchangeRate),
             Element("P_15", FormatMoney(invoice.Items.Sum(item => CalculateLineNet(item) + CalculateLineVat(item)))),
-            BuildAnnotations(),
+            BuildAnnotations(invoice),
             Element("RodzajFaktury", invoice.CorrectionData is null ? "VAT" : "KOR"),
             invoice.CorrectionData is null ? null : BuildCorrection(invoice.CorrectionData),
-            invoice.Items.Select(BuildLine),
+            invoice.Items.Select((item, index) => BuildLine(item, index, exchangeRate)),
             invoice.Payment is null ? null : BuildPayment(invoice.Payment));
+    }
 
-    private static IEnumerable<XElement> BuildVatSummary(List<InvoiceItem> items)
+    private static IEnumerable<XElement> BuildVatSummary(List<InvoiceItem> items, decimal? exchangeRate)
     {
         foreach (var field in VatSummaryFields)
         {
             var taxedItems = items
-                .Where(item => field.Rates.Contains(item.VatRate.Trim().ToLowerInvariant()))
+                .Where(item => field.Rates.Contains(NormalizeRate(item.VatRate)))
                 .ToList();
             if (taxedItems.Count == 0)
                 continue;
 
             yield return Element(field.NetElement, FormatMoney(taxedItems.Sum(CalculateLineNet)));
-            if (field.VatElement is not null)
-                yield return Element(field.VatElement, FormatMoney(taxedItems.Sum(CalculateLineVat)));
+            if (field.VatElement is null)
+                continue;
+
+            var vat = taxedItems.Sum(CalculateLineVat);
+            yield return Element(field.VatElement, FormatMoney(vat));
+            if (exchangeRate is not null)
+                yield return Element($"{field.VatElement}W", FormatMoney(RoundMoney(vat * exchangeRate.Value)));
         }
     }
 
-    private static XElement BuildAnnotations() =>
+    private static XElement BuildAnnotations(CreateInvoiceRequest invoice) =>
         new(Ns + "Adnotacje",
             Element("P_16", "2"),
             Element("P_17", "2"),
-            Element("P_18", "2"),
+            Element("P_18", ReverseChargeRates.Any(rate => HasRate(invoice, rate)) ? "1" : "2"),
             Element("P_18A", "2"),
-            new XElement(Ns + "Zwolnienie", Element("P_19N", "1")),
+            new XElement(Ns + "Zwolnienie", HasRate(invoice, ExemptRate)
+                ? [Element("P_19", "1"), Element("P_19A", invoice.VatExemptionReason)]
+                : [Element("P_19N", "1")]),
             new XElement(Ns + "NoweSrodkiTransportu", Element("P_22N", "1")),
             Element("P_23", "2"),
             new XElement(Ns + "PMarzy", Element("P_PMarzyN", "1")));
@@ -131,7 +151,7 @@ public class InvoiceXmlGenerator
             OptionalElement("NrKSeFFaKorygowanej", correction.OriginalKsefNumber));
     }
 
-    private static XElement BuildLine(InvoiceItem item, int index)
+    private static XElement BuildLine(InvoiceItem item, int index, decimal? exchangeRate)
     {
         var net = CalculateLineNet(item);
         var discountAmount = RoundMoney(item.Quantity * item.UnitPriceNet) - net;
@@ -140,11 +160,12 @@ public class InvoiceXmlGenerator
             Element("NrWierszaFa", (index + 1).ToString(CultureInfo.InvariantCulture)),
             Element("P_7", item.Name),
             Element("P_8A", item.Unit),
-            Element("P_8B", item.Quantity.ToString("0.0#####", CultureInfo.InvariantCulture)),
+            Element("P_8B", FormatQuantity(item.Quantity)),
             Element("P_9A", FormatUnitPrice(item.UnitPriceNet)),
             discountAmount > 0 ? Element("P_10", FormatMoney(discountAmount)) : null,
             Element("P_11", FormatMoney(net)),
-            Element("P_12", MapVatRate(item.VatRate)));
+            Element("P_12", MapVatRate(item.VatRate)),
+            exchangeRate is null ? null : Element("KursWaluty", FormatQuantity(exchangeRate.Value)));
     }
 
     private static XElement BuildPayment(PaymentData payment)
@@ -162,7 +183,7 @@ public class InvoiceXmlGenerator
             payment.Paid == true ? OptionalElement("DataZaplaty", payment.PaidDate) : null,
             OptionalSection("TerminPlatnosci", "Termin", payment.DueDate),
             OptionalElement("FormaPlatnosci", method),
-            OptionalSection("RachunekBankowy", "NrRB", payment.BankAccount));
+            OptionalSection("RachunekBankowy", "NrRB", FieldFormats.RemoveWhitespace(payment.BankAccount)));
     }
 
     private static decimal CalculateLineNet(InvoiceItem item)
@@ -179,14 +200,27 @@ public class InvoiceXmlGenerator
         return isNumericRate ? RoundMoney(CalculateLineNet(item) * rate / 100m) : 0m;
     }
 
-    private static string MapVatRate(string vatRate) =>
-        vatRate.Trim() is "np" ? "np I" : vatRate.Trim();
+    private static bool HasRate(CreateInvoiceRequest invoice, string rate) =>
+        invoice.Items.Any(item => NormalizeRate(item.VatRate) == rate);
+
+    private static string NormalizeRate(string vatRate) => vatRate.Trim().ToLowerInvariant();
+
+    private static string MapVatRate(string vatRate) => NormalizeRate(vatRate) switch
+    {
+        "0" => "0 KR",
+        "np" or "np i" => "np I",
+        "np ii" => "np II",
+        var rate => rate
+    };
 
     private static decimal RoundMoney(decimal value) =>
         Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
     private static string FormatMoney(decimal value) =>
         value.ToString("F2", CultureInfo.InvariantCulture);
+
+    private static string FormatQuantity(decimal value) =>
+        value.ToString("0.0#####", CultureInfo.InvariantCulture);
 
     private static string FormatUnitPrice(decimal value)
     {

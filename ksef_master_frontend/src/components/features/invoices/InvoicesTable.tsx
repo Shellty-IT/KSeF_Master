@@ -89,7 +89,7 @@ export default function InvoicesTable({
                                             <td className="px-4 py-3 font-mono text-[12px] text-foreground">{invoice.nipKontrahenta}</td>
                                             <td className="px-4 py-3 max-w-[180px] truncate text-foreground">{invoice.nazwaKontrahenta || '—'}</td>
                                             <td className="px-4 py-3 text-right font-semibold text-foreground">
-                                                {invoice.kwotaBrutto.toLocaleString('pl-PL', { style: 'currency', currency: 'PLN' })}
+                                                {invoice.kwotaBrutto.toLocaleString('pl-PL', { style: 'currency', currency: invoice.waluta ?? 'PLN' })}
                                             </td>
                                             <td className="px-4 py-3 text-center">
                                                 <button

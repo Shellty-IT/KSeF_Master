@@ -1,6 +1,6 @@
 // src/hooks/useInvoicePdfDownload.ts
 import { useState } from 'react';
-import { downloadInvoicePdf } from '../services/ksefApi';
+import { downloadInvoicePdf } from '../services/ksef/pdfApi';
 import type { GeneratePdfRequest } from '../types/invoice';
 
 export function useInvoicePdfDownload() {

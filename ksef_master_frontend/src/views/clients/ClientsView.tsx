@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import SideNav from '../../components/layout/SideNav';
-import TopBar from '../../components/layout/TopBar';
+import PageLayout from '../../components/layout/PageLayout';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import BankAccountInput from '../../components/ui/BankAccountInput';
 import { getClients, saveClient, deleteClient, type Client } from '../../services/clientService';
+import { isValidBankAccount } from '../../helpers/bankAccount';
 import { isValidNip, sanitizeNip } from '../../helpers/nip';
+import { useTransientMessage } from '../../hooks/useTransientMessage';
 import { UserPlus, Users, Search, Pencil, Trash2, X, AlertCircle } from 'lucide-react';
 
 interface ClientFormData {
@@ -25,7 +26,7 @@ export default function ClientsView() {
     const [editingClient, setEditingClient] = useState<Client | null>(null);
     const [formData, setFormData] = useState<ClientFormData>(emptyForm);
     const [errors, setErrors] = useState<string[]>([]);
-    const [info, setInfo] = useState<string | null>(null);
+    const [info, showInfo] = useTransientMessage(2000);
 
     function loadClients() { setClients(getClients()); }
 
@@ -39,11 +40,6 @@ export default function ClientsView() {
             (client.email?.toLowerCase().includes(term) ?? false)
         );
     });
-
-    function showInfo(msg: string) {
-        setInfo(msg);
-        setTimeout(() => setInfo(null), 2000);
-    }
 
     function openAddModal() {
         setEditingClient(null); setFormData(emptyForm); setErrors([]); setIsModalOpen(true);
@@ -66,10 +62,7 @@ export default function ClientsView() {
         if (!formData.nip.trim()) { errs.push('NIP jest wymagany.'); }
         else if (!isValidNip(sanitizeNip(formData.nip))) { errs.push('NIP jest nieprawidłowy (wymagane 10 cyfr + poprawna suma kontrolna).'); }
         if (!formData.address.trim()) errs.push('Adres jest wymagany.');
-        if (formData.bankAccount) {
-            const digits = formData.bankAccount.replace(/[^0-9]/g, '');
-            if (digits.length > 0 && digits.length !== 26) errs.push('Numer konta bankowego musi mieć 26 cyfr.');
-        }
+        if (formData.bankAccount && !isValidBankAccount(formData.bankAccount)) errs.push('Numer konta bankowego musi mieć 26 cyfr.');
         if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) errs.push('Nieprawidłowy format adresu email.');
         return errs;
     }
@@ -98,107 +91,101 @@ export default function ClientsView() {
     }
 
     return (
-        <div className="flex h-screen overflow-hidden bg-background">
-            <SideNav />
-            <main className="flex flex-1 flex-col overflow-hidden">
-                <TopBar />
-                <div className="flex-1 overflow-y-auto">
-                    <div className="mx-auto max-w-7xl space-y-6 p-8">
-                        <header>
-                            <h1 className="text-2xl font-bold tracking-tight text-foreground">Kontrahenci</h1>
-                            <p className="mt-1 text-sm text-muted-foreground">Zarządzaj listą kontrahentów (nabywców)</p>
-                        </header>
+        <>
+            <PageLayout>
+                <header>
+                    <h1 className="text-2xl font-bold tracking-tight text-foreground">Kontrahenci</h1>
+                    <p className="mt-1 text-sm text-muted-foreground">Zarządzaj listą kontrahentów (nabywców)</p>
+                </header>
 
-                        {/* toolbar */}
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div className="relative">
-                                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                <input
-                                    type="text"
-                                    placeholder="Szukaj po nazwie, NIP..."
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    className="ks-input pl-9 w-64"
-                                />
-                            </div>
-                            <PrimaryButton onClick={openAddModal}>
-                                <UserPlus className="h-4 w-4" />
-                                Dodaj kontrahenta
-                            </PrimaryButton>
-                        </div>
-
-                        {info && (
-                            <div className="rounded-lg border border-accent/20 bg-accent/10 px-4 py-2.5 text-sm text-accent">
-                                {info}
-                            </div>
-                        )}
-
-                        {/* empty states */}
-                        {clients.length === 0 ? (
-                            <div className="ks-card flex flex-col items-center gap-4 py-16 text-center">
-                                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
-                                    <Users className="h-7 w-7 text-muted-foreground" />
-                                </div>
-                                <div>
-                                    <h3 className="font-semibold text-foreground">Brak kontrahentów</h3>
-                                    <p className="mt-1 text-sm text-muted-foreground">
-                                        Dodaj pierwszego kontrahenta, aby móc go szybko wybierać podczas wystawiania faktur.
-                                    </p>
-                                </div>
-                                <PrimaryButton onClick={openAddModal}>
-                                    <UserPlus className="h-4 w-4" />
-                                    Dodaj kontrahenta
-                                </PrimaryButton>
-                            </div>
-                        ) : filteredClients.length === 0 ? (
-                            <div className="ks-card flex flex-col items-center gap-3 py-12 text-center">
-                                <Search className="h-8 w-8 text-muted-foreground/50" />
-                                <div>
-                                    <h3 className="font-semibold text-foreground">Brak wyników</h3>
-                                    <p className="mt-1 text-sm text-muted-foreground">
-                                        Nie znaleziono kontrahentów pasujących do „{searchTerm}"
-                                    </p>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                {filteredClients.map((client) => (
-                                    <div key={client.id} className="ks-card p-4">
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div className="min-w-0">
-                                                <h3 className="truncate font-semibold text-foreground">{client.name}</h3>
-                                                <p className="font-mono text-[12px] text-muted-foreground">NIP {client.nip}</p>
-                                            </div>
-                                            <div className="flex shrink-0 gap-1">
-                                                <button
-                                                    className="rounded-md p-1.5 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
-                                                    onClick={() => openEditModal(client)}
-                                                    title="Edytuj"
-                                                >
-                                                    <Pencil className="h-3.5 w-3.5" />
-                                                </button>
-                                                <button
-                                                    className="rounded-md p-1.5 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                                                    onClick={() => handleDelete(client)}
-                                                    title="Usuń"
-                                                >
-                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <div className="mt-2 space-y-0.5 text-[12px] text-muted-foreground">
-                                            {client.address && <p className="truncate">{client.address}</p>}
-                                            {client.bankAccount && <p className="font-mono truncate">{client.bankAccount}</p>}
-                                            {client.email && <p className="truncate">{client.email}</p>}
-                                            {client.phone && <p>{client.phone}</p>}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                {/* toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="relative">
+                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <input
+                            type="text"
+                            placeholder="Szukaj po nazwie, NIP..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="ks-input pl-9 w-64"
+                        />
                     </div>
+                    <PrimaryButton onClick={openAddModal}>
+                        <UserPlus className="h-4 w-4" />
+                        Dodaj kontrahenta
+                    </PrimaryButton>
                 </div>
-            </main>
+
+                {info && (
+                    <div className="rounded-lg border border-accent/20 bg-accent/10 px-4 py-2.5 text-sm text-accent">
+                        {info}
+                    </div>
+                )}
+
+                {/* empty states */}
+                {clients.length === 0 ? (
+                    <div className="ks-card flex flex-col items-center gap-4 py-16 text-center">
+                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
+                            <Users className="h-7 w-7 text-muted-foreground" />
+                        </div>
+                        <div>
+                            <h3 className="font-semibold text-foreground">Brak kontrahentów</h3>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                Dodaj pierwszego kontrahenta, aby móc go szybko wybierać podczas wystawiania faktur.
+                            </p>
+                        </div>
+                        <PrimaryButton onClick={openAddModal}>
+                            <UserPlus className="h-4 w-4" />
+                            Dodaj kontrahenta
+                        </PrimaryButton>
+                    </div>
+                ) : filteredClients.length === 0 ? (
+                    <div className="ks-card flex flex-col items-center gap-3 py-12 text-center">
+                        <Search className="h-8 w-8 text-muted-foreground/50" />
+                        <div>
+                            <h3 className="font-semibold text-foreground">Brak wyników</h3>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                Nie znaleziono kontrahentów pasujących do „{searchTerm}"
+                            </p>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {filteredClients.map((client) => (
+                            <div key={client.id} className="ks-card p-4">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <h3 className="truncate font-semibold text-foreground">{client.name}</h3>
+                                        <p className="font-mono text-[12px] text-muted-foreground">NIP {client.nip}</p>
+                                    </div>
+                                    <div className="flex shrink-0 gap-1">
+                                        <button
+                                            className="rounded-md p-1.5 text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+                                            onClick={() => openEditModal(client)}
+                                            title="Edytuj"
+                                        >
+                                            <Pencil className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                            className="rounded-md p-1.5 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                                            onClick={() => handleDelete(client)}
+                                            title="Usuń"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                </div>
+                                <div className="mt-2 space-y-0.5 text-[12px] text-muted-foreground">
+                                    {client.address && <p className="truncate">{client.address}</p>}
+                                    {client.bankAccount && <p className="font-mono truncate">{client.bankAccount}</p>}
+                                    {client.email && <p className="truncate">{client.email}</p>}
+                                    {client.phone && <p>{client.phone}</p>}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </PageLayout>
 
             {/* Modal */}
             {isModalOpen && (
@@ -278,6 +265,6 @@ export default function ClientsView() {
                     </div>
                 </div>
             )}
-        </div>
+        </>
     );
 }

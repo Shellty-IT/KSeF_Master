@@ -1,6 +1,7 @@
 // Controllers/ImportController.cs
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using KSeF.Backend.Infrastructure;
 using KSeF.Backend.Middleware;
 using KSeF.Backend.Models;
 using KSeF.Backend.Models.Common;
@@ -39,7 +40,7 @@ public class ImportController : BaseApiController
     [ApiKeyAuth]
     public async Task<IActionResult> CompanyExists([FromQuery] string nip)
     {
-        if (string.IsNullOrWhiteSpace(nip) || nip.Length != 10 || !nip.All(char.IsDigit))
+        if (!FieldFormats.IsNip(nip))
             return BadRequest(new { success = false, message = "nip musi mieć dokładnie 10 cyfr" });
 
         var profile = await _companyRepository.GetByNipAsync(nip);

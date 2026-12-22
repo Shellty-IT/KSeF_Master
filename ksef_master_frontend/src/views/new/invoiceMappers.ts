@@ -52,6 +52,7 @@ export function toCreateInvoiceRequest(draft: InvoiceDraft): CreateInvoiceReques
             vatRate: toKsefVatRate(line.vatRate),
         })),
         currency: draft.currency,
+        vatExemptionReason: draft.vatExemptionReason,
         issuePlace: draft.place,
         payment: {
             method: draft.payment.method,

@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using KSeF.Backend.Infrastructure;
 using KSeF.Backend.Services.Interfaces.KSeF;
 
 namespace KSeF.Backend.Services.Pdf;
@@ -14,7 +15,7 @@ public class PdfUrlBuilder
 
     public string BuildVerificationUrl(string sellerNip, string issueDate, string invoiceHash, string environment)
     {
-        if (!IsNip(sellerNip))
+        if (!FieldFormats.IsNip(sellerNip))
             return string.Empty;
 
         var formattedDate = FormatDateForUrl(issueDate);
@@ -24,17 +25,12 @@ public class PdfUrlBuilder
 
         var baseUrl = _environmentService.GetQrBaseUrl(environment).TrimEnd('/');
 
-        return $"{baseUrl}/client-app/invoice/{sellerNip}/{formattedDate}/{hashBase64Url}";
+        return $"{baseUrl}/invoice/{sellerNip}/{formattedDate}/{hashBase64Url}";
     }
 
     private static string? FormatDateForUrl(string issueDate)
     {
-        return DateOnly.TryParseExact(
-            issueDate,
-            "yyyy-MM-dd",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out var date)
+        return FieldFormats.TryParseIsoDate(issueDate, out var date)
             ? date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)
             : null;
     }
@@ -57,7 +53,4 @@ public class PdfUrlBuilder
             return null;
         }
     }
-
-    private static bool IsNip(string nip) =>
-        nip.Length == 10 && nip.All(char.IsDigit);
 }

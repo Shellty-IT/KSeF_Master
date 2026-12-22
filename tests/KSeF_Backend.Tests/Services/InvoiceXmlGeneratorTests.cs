@@ -71,8 +71,79 @@ public class InvoiceXmlGeneratorTests
         names.Should().ContainSingle(name => name == "P_14_1");
         Value(document, "P_13_1").Should().Be("200.00");
         Value(document, "P_14_1").Should().Be("45.00");
-        Value(document, "P_13_8").Should().Be("50.00");
+        Value(document, "P_13_9").Should().Be("50.00");
         Value(document, "P_15").Should().Be("295.00");
+    }
+
+    [Theory]
+    [InlineData("0", "0 KR")]
+    [InlineData("np", "np I")]
+    [InlineData("NP II", "np II")]
+    [InlineData("ZW", "zw")]
+    [InlineData("23", "23")]
+    public void Generate_uses_rate_codes_from_the_fa3_schema(string vatRate, string expected)
+    {
+        var document = XDocument.Parse(_sut.Generate(ValidInvoice([Item(10m, vatRate)])));
+
+        Value(document, "P_12").Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("4", "P_13_4")]
+    [InlineData("np II", "P_13_9")]
+    [InlineData("oo", "P_13_10")]
+    public void Generate_reports_special_rates_in_their_summary_fields(string vatRate, string summaryField)
+    {
+        var document = XDocument.Parse(_sut.Generate(ValidInvoice([Item(10m, vatRate)])));
+
+        Value(document, summaryField).Should().Be("10.00");
+    }
+
+    [Theory]
+    [InlineData("oo", "1")]
+    [InlineData("np II", "1")]
+    [InlineData("23", "2")]
+    public void Generate_marks_reverse_charge(string vatRate, string expected)
+    {
+        var document = XDocument.Parse(_sut.Generate(ValidInvoice([Item(10m, vatRate)])));
+
+        Value(document, "P_18").Should().Be(expected);
+    }
+
+    [Fact]
+    public void Generate_states_the_legal_basis_of_a_vat_exemption()
+    {
+        var request = ValidInvoice([Item(10m, "zw")]);
+        request.VatExemptionReason = "art. 113 ust. 1 ustawy o VAT";
+
+        var document = XDocument.Parse(_sut.Generate(request));
+
+        Value(document, "P_19").Should().Be("1");
+        Value(document, "P_19A").Should().Be("art. 113 ust. 1 ustawy o VAT");
+        Value(document, "P_19N").Should().BeNull();
+    }
+
+    [Fact]
+    public void Generate_converts_vat_to_pln_for_a_foreign_currency()
+    {
+        var request = ValidInvoice([Item(100m, "23")]);
+        request.Currency = "EUR";
+        request.ExchangeRate = 4.2567m;
+
+        var document = XDocument.Parse(_sut.Generate(request));
+
+        Value(document, "P_14_1").Should().Be("23.00");
+        Value(document, "P_14_1W").Should().Be("97.90");
+        Value(document, "KursWaluty").Should().Be("4.2567");
+    }
+
+    [Fact]
+    public void Generate_writes_the_bank_account_without_spaces()
+    {
+        var request = ValidInvoice([Item(1m, "23")]);
+        request.Payment = new PaymentData { BankAccount = "PL11 2222 3333 4444 5555 6666 7777" };
+
+        Value(XDocument.Parse(_sut.Generate(request)), "NrRB").Should().Be("PL11222233334444555566667777");
     }
 
     [Fact]

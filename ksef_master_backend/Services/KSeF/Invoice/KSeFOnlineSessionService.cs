@@ -12,6 +12,10 @@ namespace KSeF.Backend.Services.KSeF.Invoice;
 
 public class KSeFOnlineSessionService : IKSeFOnlineSessionService
 {
+    private const int SessionOpenCode = 100;
+    private const int FirstErrorCode = 400;
+    private const int MaxUpoPollingAttempts = 15;
+
     private readonly IKSeFApiClient _apiClient;
     private readonly IKSeFAuthService _authService;
     private readonly IKSeFCryptoService _cryptoService;
@@ -33,6 +37,8 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
         _session = session;
         _logger = logger;
     }
+
+    public TimeSpan UpoPollingDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     public async Task<SessionResult> OpenOnlineSessionAsync(CancellationToken ct = default)
     {
@@ -139,15 +145,107 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
         }
     }
 
-    private async Task<List<CertificateInfo>> FetchCertificatesAsync(string environment, CancellationToken ct)
+    public async Task<SessionUpoResult> CloseSessionAndGetUpoAsync(CancellationToken ct = default)
     {
-        using var response = await _apiClient.GetPublicAsync("security/public-key-certificates", ct);
+        await _authService.RefreshTokenIfNeededAsync(ct);
+
+        if (!_session.IsAuthenticated)
+            return FailUpo("Brak aktywnego połączenia z KSeF");
+
+        var sessionReference = _session.LastSessionReference;
+        if (sessionReference == null)
+            return FailUpo("Brak sesji wysyłkowej do zamknięcia");
+
+        try
+        {
+            var session = await GetSessionStatusAsync(sessionReference, ct);
+            if (session.Status.Code == SessionOpenCode)
+                await CloseSessionAsync(sessionReference, ct);
+
+            _session.MarkOnlineSessionClosed();
+
+            session = await WaitForUpoAsync(sessionReference, ct);
+            if (session.Status.Code >= FirstErrorCode)
+                return FailUpo($"Sesja zamknięta, ale KSeF nie wystawił UPO: {session.Status.FullDescription}");
+
+            var upoReference = session.Upo?.Pages.FirstOrDefault()?.ReferenceNumber;
+
+            return new SessionUpoResult
+            {
+                Success = true,
+                SessionReferenceNumber = sessionReference,
+                UpoReferenceNumber = upoReference,
+                UpoXml = upoReference == null ? null : await GetUpoAsync(sessionReference, upoReference, ct),
+                FailedInvoiceCount = session.FailedInvoiceCount ?? 0
+            };
+        }
+        catch (KSeFApiException ex)
+        {
+            _logger.LogError(ex, "KSeF odrzucił operację na sesji {Ref}", sessionReference);
+            return FailUpo(ex.Message);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Błąd zamykania sesji {Ref}", sessionReference);
+            return FailUpo("Nie udało się zamknąć sesji i pobrać UPO");
+        }
+    }
+
+    private async Task CloseSessionAsync(string sessionReference, CancellationToken ct)
+    {
+        using var response = await _apiClient.PostAsync($"sessions/online/{sessionReference}/close", ct);
+        await ReadSuccessBodyAsync(response, "Błąd zamykania sesji", ct);
+        _logger.LogInformation("Sesja online zamknięta: {Ref}", sessionReference);
+    }
+
+    private async Task<SessionStatusResponse> WaitForUpoAsync(string sessionReference, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var session = await GetSessionStatusAsync(sessionReference, ct);
+            var isProcessed = session.Upo?.Pages.Count > 0 || session.Status.Code >= FirstErrorCode;
+
+            if (isProcessed || attempt == MaxUpoPollingAttempts)
+                return session;
+
+            await Task.Delay(UpoPollingDelay, ct);
+        }
+    }
+
+    private async Task<SessionStatusResponse> GetSessionStatusAsync(string sessionReference, CancellationToken ct)
+    {
+        using var response = await _apiClient.GetAsync($"sessions/{sessionReference}", ct);
+        var responseBody = await ReadSuccessBodyAsync(response, "Błąd pobierania statusu sesji", ct);
+
+        return JsonSerializer.Deserialize<SessionStatusResponse>(responseBody, JsonOptions)
+            ?? throw new InvalidOperationException("Pusta odpowiedź statusu sesji KSeF");
+    }
+
+    private async Task<string> GetUpoAsync(string sessionReference, string upoReference, CancellationToken ct)
+    {
+        using var response = await _apiClient.GetAsync($"sessions/{sessionReference}/upo/{upoReference}", ct);
+        return await ReadSuccessBodyAsync(response, "Sesja zamknięta, ale nie udało się pobrać UPO", ct);
+    }
+
+    private static async Task<string> ReadSuccessBodyAsync(
+        HttpResponseMessage response,
+        string errorPrefix,
+        CancellationToken ct)
+    {
         var responseBody = await response.Content.ReadAsStringAsync(ct);
 
         if (!response.IsSuccessStatusCode)
             throw new KSeFApiException(
-                $"Błąd pobierania certyfikatów: {KSeFErrorParser.Parse(responseBody)}",
+                $"{errorPrefix}: {KSeFErrorParser.Parse(responseBody)}",
                 response.StatusCode);
+
+        return responseBody;
+    }
+
+    private async Task<List<CertificateInfo>> FetchCertificatesAsync(string environment, CancellationToken ct)
+    {
+        using var response = await _apiClient.GetPublicAsync("security/public-key-certificates", ct);
+        var responseBody = await ReadSuccessBodyAsync(response, "Błąd pobierania certyfikatów", ct);
 
         var certificates = ParseCertificates(responseBody);
         if (certificates.Count > 0)
@@ -168,5 +266,8 @@ public class KSeFOnlineSessionService : IKSeFOnlineSessionService
     }
 
     private static SessionResult Fail(string error) =>
+        new() { Success = false, Error = error };
+
+    private static SessionUpoResult FailUpo(string error) =>
         new() { Success = false, Error = error };
 }

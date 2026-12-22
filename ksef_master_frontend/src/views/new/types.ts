@@ -29,6 +29,7 @@ export interface InvoiceDraft {
     seller: Party;
     buyer: Party;
     lines: InvoiceLineDraft[];
+    vatExemptionReason?: string;
     payment: {
         method: 'przelew' | 'gotówka';
         dueDays: number;

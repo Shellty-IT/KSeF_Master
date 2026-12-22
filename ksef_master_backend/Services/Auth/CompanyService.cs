@@ -1,5 +1,7 @@
 ﻿// Services/Auth/CompanyService.cs
+using KSeF.Backend.Infrastructure;
 using KSeF.Backend.Mappers;
+using KSeF.Backend.Models.Constants;
 using KSeF.Backend.Models.Data;
 using KSeF.Backend.Models.Requests;
 using KSeF.Backend.Models.Responses;
@@ -106,7 +108,7 @@ public class CompanyService : ICompanyService
         if (string.IsNullOrWhiteSpace(request.KsefEnvironment))
             return Fail("Środowisko KSeF jest wymagane");
 
-        if (request.KsefEnvironment != "Test" && request.KsefEnvironment != "Production")
+        if (!KSeFConstants.Environments.IsSupported(request.KsefEnvironment))
             return Fail("Dozwolone środowiska: 'Test' lub 'Production'");
 
         var company = await _companyRepository.GetByUserIdAsync(userId);
@@ -178,10 +180,12 @@ public class CompanyService : ICompanyService
 
         if (string.IsNullOrWhiteSpace(request.CompanyName))
             errors.Add("Nazwa firmy jest wymagana");
+        else if (request.CompanyName.Trim().Length > CompanyProfile.CompanyNameMaxLength)
+            errors.Add($"Nazwa firmy nie może przekraczać {CompanyProfile.CompanyNameMaxLength} znaków");
 
         if (string.IsNullOrWhiteSpace(request.Nip))
             errors.Add("NIP jest wymagany");
-        else if (request.Nip.Trim().Length != 10 || !request.Nip.Trim().All(char.IsDigit))
+        else if (!FieldFormats.IsNip(request.Nip.Trim()))
             errors.Add("NIP musi mieć dokładnie 10 cyfr");
 
         return errors;

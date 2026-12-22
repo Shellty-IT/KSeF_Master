@@ -1,5 +1,6 @@
-using System.Globalization;
 using FluentValidation;
+using KSeF.Backend.Infrastructure;
+using KSeF.Backend.Models.Constants;
 using KSeF.Backend.Models.Requests;
 
 namespace KSeF.Backend.Validators;
@@ -12,7 +13,7 @@ public class GeneratePdfRequestValidator : AbstractValidator<GeneratePdfRequest>
             .Equal("local").WithMessage("Obsługiwane jest wyłącznie źródło 'local'");
 
         RuleFor(request => request.KsefEnvironment)
-            .Must(environment => environment is "Test" or "Production")
+            .Must(KSeFConstants.Environments.IsSupported)
             .WithMessage("Nieprawidłowe środowisko KSeF");
 
         RuleFor(request => request.InvoiceNumber)
@@ -21,7 +22,7 @@ public class GeneratePdfRequestValidator : AbstractValidator<GeneratePdfRequest>
 
         RuleFor(request => request.IssueDate)
             .NotEmpty().WithMessage("Data wystawienia jest wymagana")
-            .Must(IsIsoDate).WithMessage("Data wystawienia musi mieć format RRRR-MM-DD");
+            .Must(FieldFormats.IsIsoDate).WithMessage("Data wystawienia musi mieć format RRRR-MM-DD");
 
         RuleFor(request => request.InvoiceHash)
             .Must(IsSha256Base64).WithMessage("Hash faktury musi być skrótem SHA-256 w formacie Base64");
@@ -41,14 +42,6 @@ public class GeneratePdfRequestValidator : AbstractValidator<GeneratePdfRequest>
             .Must(items => items is null || items.Count <= 1000)
             .WithMessage("PDF może zawierać maksymalnie 1000 pozycji");
     }
-
-    private static bool IsIsoDate(string? value) =>
-        DateOnly.TryParseExact(
-            value,
-            "yyyy-MM-dd",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out _);
 
     private static bool IsSha256Base64(string? value)
     {

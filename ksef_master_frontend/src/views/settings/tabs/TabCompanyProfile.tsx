@@ -1,5 +1,7 @@
-﻿import { useState, useEffect } from 'react';
+﻿import { useState } from 'react';
 import { useAuth } from '../../../hooks/useAuth';
+import { useTransientMessage } from '../../../hooks/useTransientMessage';
+import { isValidBankAccount } from '../../../helpers/bankAccount';
 import PrimaryButton from '../../../components/ui/PrimaryButton';
 import BankAccountInput from '../../../components/ui/BankAccountInput';
 import KsefSetupModal from '../../../components/features/ksef/KsefSetupModal';
@@ -8,23 +10,16 @@ import { AlertCircle, Building2, Save } from 'lucide-react';
 
 export default function TabCompanyProfile() {
     const { user, needsCompanySetup } = useAuth();
-    const [seller, setSeller] = useState<SellerProfile>(getSeller());
-    const [info, setInfo] = useState<string | null>(null);
+    const [seller, setSeller] = useState<SellerProfile>(getSeller);
+    const [info, showInfo] = useTransientMessage(1800);
     const [errors, setErrors] = useState<string[]>([]);
     const [showSetupModal, setShowSetupModal] = useState(false);
-
-    useEffect(() => { setSeller(getSeller()); }, []);
-
-    function showInfo(msg: string) { setInfo(msg); setTimeout(() => setInfo(null), 1800); }
 
     function validate(): string[] {
         const errs: string[] = [];
         if (!seller.name.trim()) errs.push('Nazwa firmy jest wymagana.');
         if (!seller.address.trim()) errs.push('Adres jest wymagany.');
-        if (seller.bankAccount) {
-            const digits = seller.bankAccount.replace(/[^0-9]/g, '');
-            if (digits.length > 0 && digits.length !== 26) errs.push('Numer konta bankowego musi mieć 26 cyfr.');
-        }
+        if (seller.bankAccount && !isValidBankAccount(seller.bankAccount)) errs.push('Numer konta bankowego musi mieć 26 cyfr.');
         return errs;
     }
 

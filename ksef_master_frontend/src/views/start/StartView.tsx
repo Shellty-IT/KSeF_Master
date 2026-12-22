@@ -7,7 +7,7 @@ import ServerStartup from '../../components/features/startup/ServerStartup';
 export default function StartView() {
     const navigate = useNavigate();
     const { isAppAuthenticated, isLoading } = useAuth();
-    const { status: serverStatus, retryCount, maxRetries } = useServerHealth(true);
+    const { status: serverStatus, retryCount, maxRetries } = useServerHealth();
 
     useEffect(() => {
         if (isLoading) return;

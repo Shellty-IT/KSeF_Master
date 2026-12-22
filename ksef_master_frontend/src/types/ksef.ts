@@ -8,6 +8,7 @@ export interface Invoice {
     nazwaKontrahenta?: string;
     nipKontrahenta: string;
     kwotaBrutto: number;
+    waluta?: string;
     dataWystawienia: string;
     status: UpoStatus;
     invoiceHash?: string;

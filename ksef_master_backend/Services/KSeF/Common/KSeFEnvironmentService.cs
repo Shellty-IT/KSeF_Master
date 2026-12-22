@@ -16,7 +16,7 @@ public class KSeFEnvironmentService : IKSeFEnvironmentService
         _logger = logger;
     }
 
-    public KSeFEnvironmentConfig GetEnvironmentConfig(string environment)
+    private KSeFEnvironmentConfig GetEnvironmentConfig(string environment)
     {
         var config = new KSeFEnvironmentConfig();
         
@@ -49,11 +49,6 @@ public class KSeFEnvironmentService : IKSeFEnvironmentService
     public string GetApiBaseUrl(string environment)
     {
         return GetEnvironmentConfig(environment).ApiBaseUrl;
-    }
-
-    public string GetAppUrl(string environment)
-    {
-        return GetEnvironmentConfig(environment).AppUrl;
     }
 
     public string GetQrBaseUrl(string environment)

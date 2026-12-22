@@ -1,18 +1,16 @@
-﻿import { useState, useEffect } from 'react';
+﻿import { useState } from 'react';
+import { useTransientMessage } from '../../../hooks/useTransientMessage';
 import PrimaryButton from '../../../components/ui/PrimaryButton';
 import { getSettings, saveSettings, type AppSettings, type PaymentMethod } from '../../../services/settings';
 import { Save } from 'lucide-react';
 
 export default function TabInvoiceDefaults() {
-    const [settings, setSettings] = useState<AppSettings>(getSettings());
-    const [info, setInfo] = useState<string | null>(null);
-
-    useEffect(() => { setSettings(getSettings()); }, []);
+    const [settings, setSettings] = useState<AppSettings>(getSettings);
+    const [info, showInfo] = useTransientMessage(1800);
 
     function handleSave() {
         saveSettings(settings);
-        setInfo('Domyślne parametry faktur zapisane.');
-        setTimeout(() => setInfo(null), 1800);
+        showInfo('Domyślne parametry faktur zapisane.');
     }
 
     const inv = settings.invoicing;

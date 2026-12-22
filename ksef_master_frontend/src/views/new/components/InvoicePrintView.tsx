@@ -1,6 +1,6 @@
 // src/views/new/components/InvoicePrintView.tsx
 import { formatPLN } from '../../../helpers/money';
-import { calcLine } from '../../../helpers/vat';
+import { calcLine, formatVatRate } from '../../../helpers/vat';
 import type { Totals } from '../../../helpers/vat';
 import type { InvoiceDraft } from '../types';
 import { APP_PUBLIC_URL } from '../../../constants/urls';
@@ -95,7 +95,7 @@ export default function InvoicePrintView({ draft, totals }: Props) {
                                         <td className="text-right">{formatPLN(l.priceNet)}</td>
                                         <td className="text-right">{l.qty}</td>
                                         <td>{l.unit}</td>
-                                        <td>{typeof l.vatRate === 'number' ? `${l.vatRate}%` : l.vatRate}</td>
+                                        <td>{formatVatRate(l.vatRate)}</td>
                                         <td className="text-right">{formatPLN(r.net)}</td>
                                     </tr>
                                 );
